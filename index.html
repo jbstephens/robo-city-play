@@ -5802,9 +5802,9 @@ const ncV = new THREE.Vector3();
 function ncInView(x, y, z) { ncV.set(x, y, z).project(camera); return ncV.z < 1 && Math.abs(ncV.x) < 0.95 && Math.abs(ncV.y) < 0.95; }   // is this point on the screen? (the train photo asks, p14)
 const ncT = t => touchUI ? t : t.replace(/ACTION/g, 'X').replace(/TALK/g, 'ENTER').replace(/JUMP/g, 'SPACE');   // the keyboard's names for the three buttons
 function ncTip(t, secs) { showTip(ncT(t), secs); }
-function ncShut(id) {   // enterShop asks: closed for the night? Never his own home, never while a job or an errand needs a door
-  if (!ncSleep || id === 'home' || S.job || PL.kitten || PL.holding || PL.carry || S.crown === 1 || !SHOPS.some(s => s.id === id)) return false;
-  sfx.zzz(); showMsg('😴 Closed. Everybody is in SLEEP MODE! Zzz', 2.6); ncTip('🌙 The shops open at six. Your bed at home skips the night!', 5); return true;
+function ncShut(id) {   // enterShop asks. D21 (review 7): no door is ever shut. In sleep mode a shop says "Shh!" and lets him in (a third of every day was 15 closed doors)
+  if (ncSleep && id !== 'home' && !S.job && SHOPS.some(s => s.id === id)) { sfx.zzz(); showMsg('🤫 Shh! SLEEP MODE! Tiptoe in... Zzz', 2.6); }
+  return false;
 }
 function ncClock() {   // the HUD clock says the hour simply
   const h = Math.floor(S.time * 24 + 0.02) % 24, h12 = (h + 11) % 12 + 1;
