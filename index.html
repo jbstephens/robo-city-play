@@ -1687,12 +1687,21 @@ function pushOut(p, r, yFeet, h) {   // keep a round body (feet at yFeet, height
   return hit;
 }
 // 🧱 merge all the still city parts into one mesh per material (thousands of boxes -> a few dozen draw calls, fast on the iPad)
-function bakeStatic() {
+const _tileP = new THREE.Vector3(), _tileS = new THREE.Vector3(), _tileB = new THREE.Vector3();
+function tileOf(o, size) {   // which square of the city a still part belongs to; the few very wide ones (roads, long walls) share one mesh of their own
+  const e = o.matrixWorld.elements; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const b = o.geometry.boundingSphere; _tileP.copy(b.center).applyMatrix4(o.matrixWorld);
+  _tileS.set(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])); o.geometry.boundingBox || o.geometry.computeBoundingBox(); o.geometry.boundingBox.getSize(_tileB).multiply(_tileS);
+  return Math.max(_tileB.x, _tileB.y, _tileB.z) > size * 0.6 ? 'wide' : Math.floor(_tileP.x / size) + ',' + Math.floor(_tileP.z / size);
+}
+function bakeStatic(tile) {   // tile (the old city only): one mesh for each square of that many metres, so what is behind the camera is not drawn (B21)
   const src = W.stat; src.updateMatrixWorld(true);
   const byMat = new Map(), others = [];
   src.traverse(o => { if (o.isMesh && !Array.isArray(o.material) && !o.material.map) { const m = isPlain(o.material) ? paintedM : o.material; if (!byMat.has(m)) byMat.set(m, []); byMat.get(m).push(o); } else if (o !== src && (o.isSprite || o.isMesh || o.isPoints)) others.push(o); });
   const out = new THREE.Group();
-  for (const [m, list] of byMat) out.add(mergeMeshes(list, m, o => o.matrixWorld, W.id !== 'station'));
+  for (const [m, list] of byMat) {
+    const sets = new Map(); if (tile && m === paintedM) for (const o of list) { const k = tileOf(o, tile); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(o); } else sets.set('', list);
+    for (const l of sets.values()) out.add(mergeMeshes(l, m, o => o.matrixWorld, W.id !== 'station'));
+  }
   for (const o of others) { const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); o.matrixWorld.decompose(p, q, s); o.parent.remove(o); o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); out.add(o); }
   scene.remove(src); W.stat = out; scene.add(out);
 }
@@ -1958,8 +1967,9 @@ function buildCity() {
   ncBuild();   // 🌙 sleep mode and the night crew (r18)
   crBuild();   // 🏗️ the big crane (r23)
   seBuild();   // ⭐ Duke Googool and the Star Engines (r21)
+  ngBuild();   // 😈 Nega-Robo the copycat (r25)
   W.spawn = [48, 40.5, 0];
-  bakeStatic(); compactCity();
+  bakeStatic(72); compactCity();
   addG(new THREE.Points(new THREE.BufferGeometry().setFromPoints(lamps.map(([x, z]) => new THREE.Vector3(x, 3.95, z))), haloM));   // every lamp's halo in one draw
 }
 function refreshCar() {   // (re)build Robo's car model with all its upgrades
@@ -2419,6 +2429,7 @@ function room(w, d, wallCol, floorCol, o = {}) {   // the shell every room share
   for (let z = -hd + 0.75; z < hd; z += 1.5) { box(-hw + 0.05, -hw + 0.08, z - 0.04, z + 0.04, 0.3, 1.0, trim); box(hw - 0.08, hw - 0.05, z - 0.04, z + 0.04, 0.3, 1.0, trim); }
   if (!own) { for (let x = -hw + 0.4; x < hw; x += 0.8) box(x - 0.1, x + 0.1, -hd, -hd + 0.015, 1.2, H - 0.16, stripe); for (let z = -hd + 0.4; z < hd; z += 0.8) { box(-hw, -hw + 0.015, z - 0.1, z + 0.1, 1.2, H - 0.16, stripe); box(hw - 0.015, hw, z - 0.1, z + 0.1, 1.2, H - 0.16, stripe); } }
   box(-hw - 0.36, -1.6, hd - 0.06, hd + 0.36, 0.7, 0.8, trim); box(1.6, hw + 0.36, hd - 0.06, hd + 0.36, 0.7, 0.8, trim);
+  roomTop(hw, hd, H, own ? 0xf3ede0 : wallCol, acc);
   // windows in the back wall: frame, bars, sill, curtains on a rod (the glass shows the sky's colour by day and night)
   for (const x of [-hw * 0.55, hw * 0.55]) { const z = -hd;
     box(x - 1.3, x + 1.3, z + 0.01, z + 0.06, 1.6, 3.4, winM);
@@ -2437,6 +2448,18 @@ function room(w, d, wallCol, floorCol, o = {}) {   // the shell every room share
   W.bounds = [-hw, hw, -hd, hd + 0.2]; W.spawn = [0, hd - 2.2, Math.PI]; W.room = { w, d };
   W.mini.push({ x0: -hw, x1: hw, z0: -hd, z1: hd, col: floorCol });
   const sg = makeLabel(o.title || '', { w: 768, h: 128, size: 56, sx: Math.min(w * 0.7, 8), bg: 'rgba(255,255,255,.9)', col: '#5d4037', noStroke: true }); sg.position.set(0, H - 0.95, -hd + 0.2); addG(sg);
+}
+function roomTop(hw, hd, H, wallCol, acc) {   // the room goes on up (B41): the upper walls, their dots and the ceiling, where there was bare sky. Every sheet faces inward only, so a camera outside or above sees straight through it. One draw, no shadow.
+  const g = new THREE.Group(), T = H + 5.4, up = arTint(wallCol, 0.16), dot = C(arTint(wallCol, new THREE.Color(wallCol).getHSL({}).l > 0.8 ? -0.1 : 0.34)), P = (geo, m, x, y, z, sx, sy, ry, rx = 0) => { const o = part(geo, m, x, y, z, sx, sy, 1, g); o.rotation.set(rx, ry, 0); };
+  P('plane', C(up), 0, (H + T) / 2, -hd, hw * 2, T - H, 0); for (const s of [-1, 1]) P('plane', C(up), s * hw, (H + T) / 2, 0, hd * 2, T - H, -s * Math.PI / 2);
+  P('plane', C(arTint(wallCol, 0.3)), 0, T, 0, hw * 2, hd * 2, 0, Math.PI / 2);
+  for (let j = 0; j < 3; j++) { const y = H + 1 + j * 1.6, q = j % 2 * 0.9, r = 0.24; for (let x = -hw + 0.9 + q; x < hw - 0.3; x += 1.8) P('disc', dot, x, y, -hd + 0.02, r, r, 0); for (let z = -hd + 0.9 + q; z < hd - 0.3; z += 1.8) for (const s of [-1, 1]) P('disc', dot, s * (hw - 0.02), y, z, r, r, -s * Math.PI / 2); }
+  for (let z = -hd + 2.2; z < hd - 1; z += 3.4) P('plane', acc, 0, T - 0.03, z, hw * 2, 0.5, 0, Math.PI / 2);   // painted beams
+  // outside the open front: his street's grass and a path from the mat, where there was a dark hole under the picture (the way out looks like a way out)
+  const out = { goocastle: [0xb79cf0, 0xe1c8ff, 0xff80ab], fishshack: [0xf2dfae, 0xc79a63, 0xffffff] }[W.id] || [0x7cc860, 0xe6d3a3, 0xffd54f], dark = isNight(), F = (geo, c, x, z, y, sx, sz) => P(geo, C(dark ? new THREE.Color(c).multiply(new THREE.Color(0.3, 0.36, 0.6)).getHex() : c), x, y, z, sx, sz, 0, -Math.PI / 2);   /* it is dark out there at night */
+  F('plane', out[0], 0, hd + 6, -0.24, hw * 2 + 40, 38); F('plane', out[1], 0, hd + 12.3, -0.22, 3, 24); for (let i = 0; i < 6; i++) F('plane', arTint(out[1], -0.1), 0, hd + 1.4 + i * 1.6, -0.2, 2.6, 0.12);
+  for (let i = 0; i < 26; i++) { const x = (i % 2 ? 1 : -1) * (2.4 + (i * 2.37) % (hw + 3)), z = hd + 0.9 + (i * 1.71) % 4.5; F('disc', i % 3 ? out[2] : 0xffffff, x, z, -0.21, 0.13, 0.13); F('disc', arTint(out[0], -0.12), x + (i % 2 ? 1.2 : -1.2), z + 0.4, -0.23, 0.5, 0.34); }
+  g.updateMatrixWorld(true); const l = []; g.traverse(o => { if (o.isMesh) l.push(o); }); const m = mergeMeshes(l, paintedM, o => o.matrixWorld); m.userData.noCast = 1; addG(m);
 }
 function roomDress(id, hw, hd, H) {   // flat, walk-over character for a room (nothing here is solid or moves a counter, station or door)
   const pyr = GEO.a_pyr || (GEO.a_pyr = new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4)), B = (x0, x1, z0, z1, y0, y1, c) => box(x0, x1, z0, z1, y0, y1, C(c));
@@ -3650,6 +3673,7 @@ function stepWorld(dt) {
     ncStep(dt);   // 🌙 sleep mode and the night crew (r18)
     crStep(dt);   // 🏗️ the big crane (r23)
     seStep(dt);   // ⭐ the Star Engines (r21)
+    ngStep(dt);   // 😈 Nega-Robo the copycat (r25)
     if (W.ducks) W.ducks.forEach((d, i) => { const a = W.t * 0.4 - i * 0.35; d.position.set(-25 + Math.cos(a) * 1.8, 0.12, -25 + Math.sin(a) * 1.8); d.rotation.y = -a; });
     if (W.swings) W.swings.forEach((s, i) => s.rotation.x = Math.sin(W.t * 2 + i * 2) * 0.4);
     if (W.ferris) { W.ferris.g.rotation.z = (W.ferris.spin || 0) + (cine ? 0 : W.t * 0.12); const a0 = W.ferris.g.rotation.z; W.ferris.gond.forEach((g, i) => { const a = i / 8 * 6.283; g.position.set(Math.sin(a) * 9, Math.cos(a) * 9, 0); g.rotation.z = -a0; }); }
@@ -3876,7 +3900,7 @@ const _fr = new THREE.Frustum(), _fm = new THREE.Matrix4(), _fs = new THREE.Sphe
 function inView(x, y, z, r) { _fm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _fr.setFromProjectionMatrix(_fm); _fs.center.set(x, y + 1, z); _fs.radius = r; return _fr.intersectsSphere(_fs); }
 function stepLent(c, dt) {   // true = this car is not on its loop just now
   if (!c.lent) { c.t.x = c.x; c.t.z = c.z; return false; }
-  if (c.lent === 'drive') return true;
+  if (c.lent === 'drive' || c.lent === 'sky') return true;   // (sky: it hangs under the helicopter, r28)
   c.awayT += dt;
   if (c.awayT < 8 || frameN % 30 || Math.hypot(c.x - PL.x, c.z - PL.z) < 45 || inView(c.x, c.y, c.z, 4)) return true;
   if (c.truck) { truckHome(c); return true; } if (c.digger) { digHome(c); return true; }
@@ -4265,12 +4289,7 @@ function stepBalloon(dt) {   // every frame, whoever is flying: the parked ballo
   W.farLand.visible = air > 8;
   const half = (touchUI ? 34 : 52) + Math.min(80, air) * 1.15; if (Math.abs(half - SUN_TIER.half) > 1.5 || (air === 0 && SUN_TIER.half !== half)) { SUN_TIER.half = half; const k = sun.shadow.camera; k.left = k.bottom = -half; k.right = k.top = half; k.updateProjectionMatrix(); }   // the higher he is, the more of the city needs its shadows
   const r = W.landRing; r.visible = !!air && (p.riding === 'balloon' || p.riding === 'chute' || p.riding === 'heli') && !cine; if (r.visible) { const G = airFloor(p.x, p.z, 0.4, p.y), a = p.y - G.h; r.visible = a > 1.2; r.position.set(p.x, G.h + 0.12, p.z); r.scale.setScalar(1.6 + Math.min(4, a * 0.07) + Math.sin(W.t * 4) * 0.12); r.material.opacity = 0.7; }
-  stepRocketHome(dt); stepDrops(dt); stepPops(dt, air); if (frameN % 12 === 0) farSmall(air > 3 || p.z < -76 && p.y > 9);   /* and from the mountains (B21) */
-}
-function farSmall(on) {   // from up high, friends, mailboxes and birds too far away to make out are not drawn
-  const c = camera.position, set = (o, x, z, y, R) => { const hide = on && Math.hypot(x - c.x, z - c.z, y - c.y) > R; if (hide && o.visible) { o.visible = false; o.userData.lod = 1; } else if (!hide && o.userData.lod) { o.userData.lod = 0; o.visible = true; } };
-  for (const t of W.things) if (!t.gone && (t.type === 'npc' || t.type === 'mailbox' || t.type === 'note')) set(t.mesh, t.x, t.z, t.y, 62);
-  for (const w of W.walkers) set(w.m, w.x, w.z, 0, 70); for (const b of W.birds) set(b.m, b.m.position.x, b.m.position.z, b.h, 62);
+  stepRocketHome(dt); stepDrops(dt); stepPops(dt, air);
 }
 const CLOUD_PUFFS = [[0, 0, 0, 1], [1.1, -0.15, 0.2, 0.72], [-1.15, -0.2, -0.1, 0.66], [0.3, 0.35, -0.3, 0.7], [-0.4, -0.05, 0.6, 0.6]], _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _cv = new THREE.Vector3(), _cs = new THREE.Vector3();
 function stepClouds(dt, air) {   // clouds that puff up around him when he is high, and melt away before they can hide the view
@@ -4405,6 +4424,7 @@ function ridePrompt() {
   if (p.riding === 'rocket') return T + ': jump off! 🪂 · ' + A + ': barrel roll! · hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': climb';
   if (p.riding === 'crane') return crPrompt(T, A);
   if (p.riding === 'swim' && nearBoat()) return T + ': climb in the boat 🦢';
+  if (p.riding === 'heli' && lfPrompt(A)) return lfPrompt(A);   // the magnet (r28)
   if (p.riding === 'heli') return f.alt < 2.6 ? T + ': hop out · hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': UP! 🚁' : 'hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': up · hold ' + A + ': down · ' + T + ': jump out! 🪂';
   if (p.riding !== 'balloon') return '';
   return f.alt < 2.6 ? T + ': hop out · hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': go UP! 🔥' : T + ': jump out! 🪂 · ' + A + ': splash balloon 💦';
@@ -5341,7 +5361,7 @@ function leaveHeli() {   // TALK: step out beside it, or jump (the Whirly Duster
   Object.assign(H, { st: 'sink', vy: 0, x: p.x, y: p.y, z: p.z, face: p.face, tgt: null }); p.fl = { vx: f.vx * 0.5, vz: f.vz * 0.5 }; startChute(alt);
 }
 function stepHeliWorld(dt) {   // every game step, whoever is flying: the rotor, the parked one going home, the empty one landing itself
-  const H = W.heli; if (!H) return; const u = H.m.userData, p = PL, live = H.st === 'fly' || H.st === 'sink';
+  const H = W.heli; if (!H) return; lfStep(dt); const u = H.m.userData, p = PL, live = H.st === 'fly' || H.st === 'sink';
   H.spin += ((live ? 1 : 0) - H.spin) * Math.min(1, dt * (live ? 2.5 : 0.7)); u.rotor.rotation.y += H.spin * 26 * dt; u.tail.rotation.x += H.spin * 40 * dt; u.blur.material.opacity = Math.max(0, H.spin - 0.35) * 0.3; u.blur.visible = H.spin > 0.36;
   if (H.st === 'parked') { H.awayT += dt; if (H.awayT > 60 && frameN % 60 === 0 && Math.hypot(H.x - p.x, H.z - p.z) > 70 && !inView(H.x, H.y + 2, H.z, 5) && !inView(HELI.at[0], 2, HELI.at[1], 5)) parkHeli(HELI.at[0], 0, HELI.at[1], HELI.face); }
   else if (H.st === 'sink') {
@@ -7183,6 +7203,295 @@ function crDraw() {
   CR.beam.visible = bot > y + 0.4; CR.beam.position.set(hx, (bot + y) / 2, hz); CR.beam.scale.y = Math.max(0.01, bot - y); CR.gm.opacity = 0.5 + Math.sin(W.t * 4) * 0.35;
 }
 const crTell = () => ({ on: PL.riding === 'crane', a: CR.a, r: CR.r, hy: CR.hy, ph: CR.ph, held: CR.held ? CR.held.k : null, near: CR.near ? CR.near.i : null, good: CR.good, n: CR.n, top: CR.top, won: CR.won, bells: CR.bells, drops: CR.drops, tips: CR.tips, sway: Math.hypot(CR.sx, CR.sz), L: CR.L.map(l => [l.k, +l.x.toFixed(2), +l.y.toFixed(2), +l.z.toFixed(2), l.st]) });
+// ======================= 😈 NEGA-ROBO THE COPYCAT: a live mirror to play with, and a friend at the end (cycle 10) =======================
+// On the lawn south of the railway stands a purple mirror. A line of shiny tiles runs across the grass in front of it: Robo on one side, NEGA-ROBO on the
+// other, and he really does what Robo does, mirrored, a beat later: walks, jumps, waves (he is posed by Robo's own animRobo, with his own body).
+// TALK starts the story: three copy tricks in any order. JUMP 3 times: he gets dizzy. Walk so that he walks into the giant pudding. Stand still: nothing to copy.
+// Then he tells the truth, says sorry, and stays as a friend who copies whenever Robo comes by (TALK stops it).
+// buildCity calls ngBuild(), stepWorld ngStep(dt), getObjective ngGoal(p, land) (it leads only near him; from afar only once the Star Engines are done). Names: ng / NG.
+// Save (S.flags): ngOn (0 = not met, 1 = playing, 2 = friends), ngGot (bits: 1 dizzy, 2 pudding, 4 nothing to copy).
+CREW.nega = { name: 'Nega-Robo', icon: '😈' };
+const NG_AT = [106, 77], NG_HALF = [12.5, 7.5], NG_HOME = [109.5, 77], NG_PUD = [112.6, 73.4], NG_R = 1.55, NG_LAG = 0.3, NG_SEE = 54;
+const NG_MARK = [2 * NG_AT[0] - NG_PUD[0], NG_PUD[1]];   // Robo stands here: his mirror image stands in the pudding
+const NG = { m: null, props: [], h: [], t: 0, x: 0, z: 0, y: 0, face: 0, walk: 0, side: 1, copy: false, off: false, act: null, jumps: 0, wasAir: false, spin: 0, spinV: 0, still: 0, hint: 0, bonks: 0, bonkT: 0, wob: 0, hop: 0, psst: 0, wv: 0, ch: 0, say: 0, fin: 0 };
+const NG_TRICKS = [
+  { label: '🌀 Jump 3 times!', hint: 'Trick: JUMP 3 times! He copies you. He will get SO dizzy!' },
+  { label: '🍮 Stand on the purple ring!', hint: 'Trick: walk to the PURPLE RING. He copies you... right into the giant pudding!' },
+  { label: '🗿 Stand still like a statue!', hint: 'Trick: STAND STILL like a statue. Do not move! Then he has nothing to copy!' },
+];
+const ngHas = i => ((S.flags.ngGot || 0) >> i & 1) === 1, ngNext = () => [0, 1, 2].find(i => !ngHas(i));
+function ngMakeNega() {   // Robo's shape, part for part (r05), in night purple: red visor, glowing purple eyes, little horns
+  const body = smooth(0x6b4fb8, { roughness: 0.4 }), trim = smooth(0xe53935), boot = smooth(0xc62828), visor = smooth(0xc4001d, { roughness: 0.16, metalness: 0.2, emissive: 0xc4001d, emissiveIntensity: 0.15 }), eye = new THREE.MeshBasicMaterial({ color: 0xa64dff }), rim = glow(0xf3dcff, 0.7), horn = smooth(0xffb3c7);
+  const g = new THREE.Group(), b = new THREE.Group(); g.add(b); b.scale.setScalar(ROBO_S); const legs = [], arms = [], flames = [];
+  for (const s of [-1, 1]) { const leg = new THREE.Group(); leg.position.set(s * 0.17, 0.36, 0); b.add(leg); part('c', boot, 0, -0.13, 0, 0.1, 0.22, 0.1, leg); part('s', boot, 0, -0.27, 0.05, 0.135, 0.1, 0.2, leg); part('c', boot, 0, -0.33, 0.05, 0.13, 0.07, 0.19, leg);
+    const f = part('cone', CG(0xd500f9, 0.9), 0, -0.52, 0.03, 0.09, 0.3, 0.09, leg); f.rotation.x = Math.PI; f.visible = false; flames.push(f); legs.push(leg); }
+  const torso = new THREE.Group(); torso.position.y = 0.36; b.add(torso); part('sm', body, 0, 0.2, 0, 0.35, 0.31, 0.31, torso);
+  const chest = part('s', glow(0xd500f9, 0.9), 0, 0.22, 0.285, 0.085, 0.085, 0.04, torso); part('s', trim, 0, 0.24, -0.27, 0.16, 0.17, 0.08, torso); part('s', trim, 0, 0.02, 0, 0.3, 0.09, 0.27, torso);
+  for (const s of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(s * 0.33, 0.33, 0); torso.add(arm); part('s', body, 0, -0.13, 0, 0.085, 0.17, 0.085, arm); part('s', trim, 0, -0.31, 0, 0.1, 0.1, 0.1, arm); arms.push(arm); }
+  const head = new THREE.Group(); head.position.y = 0.46; torso.add(head); part('sm', body, 0, 0.38, 0, 0.47, 0.42, 0.44, head); part('sm', visor, 0, 0.37, 0.33, 0.37, 0.24, 0.14, head);
+  for (const s of [-1, 1]) { part('c', trim, s * 0.47, 0.38, 0, 0.13, 0.1, 0.13, head).rotation.z = Math.PI / 2; const h = part('cone', horn, s * 0.25, 0.83, 0.03, 0.1, 0.27, 0.1, head); h.rotation.z = -s * 0.32; }
+  const eyes = new THREE.Group(); eyes.position.set(0, 0.39, 0.452); head.add(eyes);
+  for (const s of [-1, 1]) { part('sm', rim, s * 0.135, 0, 0, 0.112, 0.148, 0.026, eyes).rotation.y = s * 0.33; part('sm', eye, s * 0.139, -0.004, 0.012, 0.099, 0.133, 0.03, eyes).rotation.y = s * 0.33; part('s', rim, s * 0.139 + 0.03, 0.045, 0.04, 0.026, 0.032, 0.012, eyes); }
+  const mouth = part('smile', rim, 0, 0.26, 0.455, 0.075, 0.05, 0.03, head); mouth.rotation.z = Math.PI; const ooh = part('tor', rim, 0, 0.235, 0.46, 0.035, 0.04, 0.12, head); ooh.visible = false;
+  const ant = new THREE.Group(); ant.position.y = 0.78; head.add(ant); part('c', eye, 0, 0.07, 0, 0.018, 0.16, 0.018, ant); part('s', eye, 0, 0.18, 0, 0.065, 0.065, 0.065, ant);
+  const hat = new THREE.Group(); hat.position.y = 0.73; head.add(hat);
+  const cherry = new THREE.Group(); cherry.position.set(0, 0.86, 0.06); head.add(cherry); part('s', CG(0xff1744, 0.35), 0, 0.06, 0, 0.17, 0.16, 0.17, cherry); part('c', C(0x558b2f), 0.05, 0.27, 0, 0.018, 0.2, 0.018, cherry).rotation.z = -0.35; part('s', C(0xfff3e0), 0, -0.05, 0, 0.27, 0.07, 0.25, cherry); cherry.visible = false;
+  const stars = new THREE.Group(); stars.position.y = 2.15; g.add(stars); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283, q = new THREE.Mesh(seStarGeo(), CG(0xffd600, 0.9)); q.position.set(Math.sin(a) * 0.75, 0, Math.cos(a) * 0.75); q.scale.setScalar(0.16); q.rotation.y = a; stars.add(q); } stars.visible = false;
+  g.userData = { body: b, torso, head, eyes, mouth, ooh, ant, chest, arms, legs, flames, hat, cherry, stars, castT: 0 }; return compactModel(g);
+}
+// ---------- build (from buildCity, before the bake). Everything is live and hidden by distance: nothing of it is seen from the first view. ----------
+function ngBuild() {
+  const [cx, cz] = NG_AT; Object.assign(NG, { props: [], h: [], t: 0, x: NG_HOME[0], z: NG_HOME[1], y: 0, face: -Math.PI / 2, side: 1, copy: false, off: false, act: null, jumps: 0, wasAir: false, meet: false, inPud: false, spin: 0, spinV: 0, still: 0, bonkT: 0, wob: 0, hop: 0, wv: 0, ch: 0, say: 0, fin: 0 });
+  const put = o => { o.visible = false; NG.props.push(o); return addG(o); };
+  { const g = new THREE.Group(); g.position.set(cx, 0, cz); const a = CG(0xe1bee7, 0.35), b = CG(0xba68c8, 0.45); for (let i = -3; i <= 3; i++) part('box', i % 2 ? a : b, 0, 0.03, i * 2, 0.5, 0.07, 1.3, g); compactModel(g); put(g); }   // the mirror line
+  { const g = new THREE.Group(); g.position.set(cx + 13.6, 0, cz); g.rotation.y = -Math.PI / 2; const fr = C(0x7b1fa2), go = CG(0xce93d8, 0.4);   // the mirror he came out of
+    const r = part('tor', fr, 0, 2.7, 0, 1.75, 2.45, 2.2, g); r.userData.x = 1; part('box', fr, 0, 0.2, 0, 2.6, 0.4, 1.1, g); for (const s of [-1, 1]) { part('cone', go, s * 1.0, 5.15, 0, 0.26, 0.9, 0.26, g).rotation.z = -s * 0.35; part('s', go, s * 1.8, 2.7, 0, 0.3, 0.3, 0.3, g); }
+    NG.glass = part('disc', new THREE.MeshBasicMaterial({ color: 0xb388ff, transparent: true, opacity: 0.75, side: THREE.DoubleSide }), 0, 2.7, 0, 1.66, 2.34, 1, g); const lab = flatLabel('MIRROR DIMENSION', { w: 512, h: 96, size: 46, sx: 3.4, bg: 'rgba(74,20,140,.9)' }); lab.position.set(0, 0.62, 0.62); g.add(lab); g.userData = { k: [NG.glass] }; compactModel(g); put(g); boxS(cx + 13.1, cx + 14.1, cz - 1.7, cz + 1.7, 0, 5); }
+  { const g = NG.pud = new THREE.Group(), pd = smooth(0xffc857, { roughness: 0.25 }), ca = smooth(0x8d4a1c, { roughness: 0.2 }), jig = new THREE.Group(); g.position.set(NG_PUD[0], 0, NG_PUD[1]); part('c', C(0xf5f5f5), 0, 0.07, 0, 2.15, 0.14, 2.15, g); part('c', C(0x4fc3f7), 0, 0.12, 0, 1.95, 0.08, 1.95, g); g.add(jig);   // 🍮 the giant pudding
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.55, 1.5, 24), pd); cup.position.y = 0.9; jig.add(cup); part('c', ca, 0, 1.68, 0, 1.14, 0.16, 1.14, jig); for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283; part('s', ca, Math.sin(a) * 1.13, 1.5 - (i % 3) * 0.13, Math.cos(a) * 1.13, 0.17, 0.32 + (i % 3) * 0.1, 0.13, jig); }
+    part('s', C(0xfffaf0), 0, 1.86, 0, 0.55, 0.25, 0.55, jig); NG.cherry = part('s', CG(0xff1744, 0.35), 0, 2.2, 0, 0.27, 0.26, 0.27, jig); g.userData = { jig, ch: NG.cherry }; compactModel(g); put(g); cylS(NG_PUD[0], NG_PUD[1], NG_R, 0, 1.75); }
+  { const g = NG.mark = new THREE.Group(); g.position.set(NG_MARK[0], 0.09, NG_MARK[1]); const m = new THREE.MeshBasicMaterial({ color: 0xd500f9, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }); for (const r of [1.5, 0.9]) part('ring', m, 0, 0, 0, r, r, 1, g).rotation.x = -Math.PI / 2; put(g); }
+  NG.m = put(ngMakeNega()); NG.shadow = put(part('disc', new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }), 0, 0.05, 0, 0.55, 0.55, 1)); NG.shadow.rotation.x = -Math.PI / 2;
+  if (typeof dressShadows === 'function') for (const o of [NG.m, NG.pud]) dressShadows(o);
+  NG.T = thing('ng', NG.x, NG.z, { talk: true, anyY: true, r: 4.6, what: 'Talk to... Robo?!', fn: ngTalk }); ngShow();
+}
+function ngShow() { const f = S.flags; NG.T.what = f.ngOn ? 'Talk to Nega-Robo' : 'Talk to... Robo?!'; NG.cherry.visible = !ngHas(1); NG.m.userData.cherry.visible = ngHas(1); hudKey = ''; }
+// ---------- the compass (asked by getObjective, p14) ----------
+function ngGoal(p, land) {   // near him, his story leads. From afar it is offered only when the Star Engines are home (Duke Googool's story goes first)
+  const f = S.flags; if (f.ngOn === 2 || !NG.T || W.id !== 'city' || NG.meet) return null; const d = Math.hypot(p[0] - NG_AT[0], p[1] - NG_AT[1]);
+  if (!f.ngOn) return f.seOn === 2 && !land && !wildAt(p[0], p[1]) ? { x: NG.x, z: NG.z, label: '😈 Who is that?', hint: seT('Psst! There is ANOTHER Robo past the train tracks, by a purple mirror! Go there and press TALK!') } : null;
+  if (d > 34 && (f.seOn !== 2 || land || wildAt(p[0], p[1]))) return null;
+  const i = ngNext(); if (i === undefined || d > 34) return { x: NG_AT[0] - 1.5, z: NG_AT[1], label: '😈 Back to Nega-Robo!', hint: 'Nega-Robo is waiting by his purple mirror, past the train tracks. He wants to play!' };
+  const q = NG_TRICKS[i], a = i === 1 ? NG_MARK : [NG_AT[0] - 4, NG_AT[1]]; return { x: a[0], z: a[1], label: q.label, hint: q.hint };
+}
+// ---------- the story ----------
+function ngTalk() {
+  const f = S.flags; if (dlg || PAN || cine || NG.act) return;
+  if (f.ngOn === 2) { if (NG.off) return dl([['nega', 'Copy you again? Yay! Yay!']], () => { NG.off = false; }); return dl([['nega', 'I copy everything. I copy everything! Hee hee!'], ['dusty', 'Okay Nega, that is enough copying!'], ['nega', 'Okay. I will stop. I will stop. Come back soon, first friend!']], () => { NG.off = true; }); }
+  if (f.ngOn === 1) { const i = ngNext(); return i === undefined ? ngEnd() : dl([['nega', 'I copy everything. I copy everything.'], ['dusty', NG_TRICKS[i].hint]]); }
+  dl([['nega', 'I am NEGA-ROBO! I come from the Mirror Dimension! I copy everything. I copy everything.'], ['dusty', 'Hey! Stop copying Robo!'], ['nega', 'Hey! Stop copying Robo! Hee hee hee!'], ['dusty', 'Psst, Robo! He copies ALL you do. Let us play 3 COPY TRICKS on him! First: JUMP 3 times!']], () => { f.ngOn = 1; f.ngGot = f.ngGot || 0; if (firstOn()) f.first = 9; NG.jumps = 0; NG.still = 0; sfx.sparkle(); ngShow(); saveGame(); });
+}
+const NG_SAY = [
+  [['nega', 'Whoa-oh-oh! The world is upside down! Upside down!'], ['dusty', 'Hee hee! That was a LOT of copying!']],
+  [['nega', 'Mmmph! Pudding! Pudding! ... Yum.'], ['dusty', 'And a cherry on top! Hee hee!']],
+  [['nega', 'Hey! Do something! Do something!'], ['nega', 'There is nothing to copy... I do not know what to do all by myself.']],
+];
+function ngWin(i) {
+  if (ngHas(i)) return; const f = S.flags; f.ngGot = (f.ngGot || 0) | 1 << i; NG.still = 0; NG.jumps = 0; const j = ngNext(), n = [0, 1, 2].filter(ngHas).length; ngShow(); saveGame(); roboCheer(true); sfx.solve();
+  dl(NG_SAY[i].concat(j === undefined ? [] : [['dusty', NG_TRICKS[j].hint]]), () => { if (j === undefined) ngEnd(); else showMsg('😈 Copy trick ' + n + ' / 3', 2); });
+}
+function ngEnd() {
+  const f = S.flags; if (f.ngOn !== 1) return; NG.meet = true;   /* he comes right through the mirror line, to stand by Robo */
+  dl([['nega', 'Okay, okay. I will tell you why I copy. You had DUSTY. She was your first friend.'], ['nega', 'First, first, FIRST! I never had a first friend. Not in the whole Mirror Dimension!'], ['robo', 'Nega, I\'ll be your friend. I always was!'], ['dusty', 'Me too! Now you have a first friend... TWO of them!'], ['nega', 'Two of them? TWO of them! I am sorry I copied you. I am sorry I copied you.'], ['dusty', 'That is okay! Next time, ask. Friends help friends!'], ['nega', 'Robo? May I copy you? PLEASE? PLEASE?']], () => {
+    NG.meet = false; f.ngOn = 2; NG.off = false; NG.fin = 5; ngShow(); addBucks(40, 'Nega-Robo is your friend!'); sfx.fanfare ? sfx.fanfare() : sfx.task(); roboCheer(true); NG.m.userData.anim && (NG.m.userData.anim.cheer = 1.5); saveGame(); });
+}
+// ---------- every step ----------
+function ngPuffs(n, c, y = 0.8, up = 4) { for (let k = 0; k < n; k++) puff(PN, { x: NG.x + rnd(0.7), y: NG.y + y + rnd(0.5), z: NG.z + rnd(0.7), vx: rnd(4), vy: 0.5 + Math.random() * up, vz: rnd(4), drag: 1.5, grav: 3, life: 0.9, s0: 0.35, s1: 0.8, c0: c, a0: 0.8 }); }
+function ngPose(dt, vx, vz, vy, ground, sit) {   // Robo's own animation, on Nega's body
+  const keepP = PL, keepR = roboMesh, keepD = dustyMesh; if (dt <= 0) return;
+  try { PL = { x: NG.x, y: NG.y, z: NG.z, vx, vz, vy, ground, face: NG.face, walk: NG.walk, sit, sp: 0 }; roboMesh = NG.m; dustyMesh = null; animRobo(dt); } finally { PL = keepP; roboMesh = keepR; dustyMesh = keepD; }
+}
+function ngStep(dt) {
+  if (!NG.m) return; const p = PL, f = S.flags, U = NG.m.userData, d0 = Math.hypot(p.x - NG_AT[0], p.z - NG_AT[1]), see = d0 < NG_SEE; NG.t += dt;
+  if (see !== NG.seen || dt > 0 && NG.m.visible !== see) { NG.seen = see; for (const o of NG.props) o.visible = see; } if (!see) { NG.h.length = 0; NG.copy = false; NG.off = NG.off && d0 < 80; NG.T.gone = true; return; }
+  NG.T.gone = !!NG.act; NG.T.r = NG.copy ? 9 : 4.6; if (dt <= 0) return;   /* while he copies he keeps his distance, so TALK reaches further */
+  const foot = !p.riding && !p.driving && !p.boating && !p.sit && !SN.mo.on, play = mode === 'play' && !cine && !fading, A = roboAnim();
+  NG.mark.visible = f.ngOn === 1 && !ngHas(1); if (NG.mark.visible) NG.mark.scale.setScalar(1 + Math.sin(NG.t * 4) * 0.08); NG.glass.material.opacity = 0.65 + Math.sin(NG.t * 1.7) * 0.15;
+  // Dusty sees him first
+  if (!f.ngOn && !NG.psst && d0 < 30 && play && foot && !dlg && !PAN && !S.job && tipT <= 0 && !ncOn()) { NG.psst = 1; dustySay(seT('Psst! Robo, look! Who is THAT? He looks just like you! Walk about. What does he do? Then press TALK!'), 8); }
+  // what Robo does goes on a tape; Nega plays it back a beat later, mirrored
+  const inside = foot && Math.abs(p.x - NG_AT[0]) < NG_HALF[0] && Math.abs(p.z - NG_AT[1]) < NG_HALF[1], want = inside && !NG.off && play;
+  if (NG.off && !inside && d0 > 18) NG.off = false;   // walked away: next time he copies again
+  NG.h.push({ t: NG.t, x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz, face: p.face, g: p.ground, walk: p.walk, wv: A.wave, ch: A.cheer }); while (NG.h.length > 1 && NG.h[1].t <= NG.t - NG_LAG) NG.h.shift(); const q = NG.h[0];
+  if (want && !NG.copy) { NG.copy = true; NG.jumps = 0; NG.still = 0; note(330, 0, 0.12, 'square', 0.05, 660); note(330, 0.16, 0.12, 'square', 0.05, 660); if (NG.say <= 0 && f.ngOn && !dlg) { NG.say = 25; showMsg('😈 "I copy everything. I copy everything."', 2.6); } }
+  if (!want) NG.copy = false; NG.say -= dt; NG.bonkT -= dt; NG.hop = Math.max(0, NG.hop - dt);
+  const ox = NG.x, oz = NG.z, wasY = NG.y; let vy = 0, ground = true, sit = false, tx = NG_HOME[0], tz = NG_HOME[1], tf = null, max = 5;
+  if (NG.act) { tx = NG.x; tz = NG.z; NG.y = Math.max(0, NG.y - 9 * dt); sit = ngActStep(dt); }
+  else if (NG.meet) { const a = Math.atan2(p.x - camera.position.x, p.z - camera.position.z) - 0.62; tx = p.x + Math.sin(a) * 2.2; tz = p.z + Math.cos(a) * 2.2;   /* in front of Robo and to the side, so his face is in the picture */
+    max = 7; NG.y = Math.max(0, NG.y - 9 * dt); if (!dlg && !fading) NG.meet = false; }
+  else if (NG.copy) {
+    if ((q.x - NG_AT[0]) * NG.side > 0.7) { NG.side = -NG.side; NG.hop = 0.45; sfx.pop(); }   // Robo walked through the mirror: Nega hops over to the other side
+    const gap = Math.max(0.75, Math.abs(q.x - NG_AT[0])); tx = NG_AT[0] + NG.side * gap; tz = q.z; tf = -q.face; max = 12; ground = q.g && NG.hop <= 0; vy = q.vy; NG.y = q.y + Math.sin(NG.hop / 0.45 * Math.PI) * 1.9;
+    if (A.wave > 0 && q.wv > NG.wv + 0.2 && U.anim) U.anim.wave = q.wv; if (q.ch > NG.ch + 0.2 && U.anim) U.anim.cheer = q.ch; NG.wv = q.wv; NG.ch = q.ch;
+  } else NG.y = Math.max(0, NG.y - 9 * dt);
+  const dx = tx - NG.x, dz = tz - NG.z, L = Math.hypot(dx, dz), s = Math.min(L, max * dt); if (L > 1e-4) { NG.x += dx / L * s; NG.z += dz / L * s; }
+  if (!NG.act && NG.y < 1.6) {   // BONK: only the pudding is in his way
+    const bx = NG.x - NG_PUD[0], bz = NG.z - NG_PUD[1], bd = Math.hypot(bx, bz), R = NG_R + 0.35;
+    if (bd < R) { const k = R / Math.max(bd, 0.01); NG.x = bd > 0.01 ? NG_PUD[0] + bx * k : NG_PUD[0] - R; NG.z = NG_PUD[1] + bz * k; if (NG.copy && NG.bonkT <= 0 && !NG.inPud && Math.hypot(q.vx, q.vz) > 0.5) { NG.inPud = true; NG.bonkT = 1.6; NG.bonks++; NG.wob = 1; note(200, 0, 0.3, 'sine', 0.18, 60); note(520, 0.05, 0.2, 'triangle', 0.1, 180); sfx.splash(); showMsg('🍮 BONK! SPLAT! Right into the pudding!', 2.2); ngPuffs(16, [1, 0.8, 0.35], 0.9, 5); if (f.ngOn === 1 && !ngHas(1) && !dlg) NG.act = { k: 1, t: 0 }; } }
+    else if (bd > R + 0.6) NG.inPud = false;
+  }
+  const vx = (NG.x - ox) / dt, vz = (NG.z - oz) / dt, sp = Math.hypot(vx, vz); if (sp > 0.5 && ground && !NG.act) NG.walk += dt * 10;
+  if (tf === null && !NG.act) tf = sp > 0.8 ? Math.atan2(vx, vz) : d0 < 32 ? Math.atan2(p.x - NG.x, p.z - NG.z) : -Math.PI / 2;
+  if (tf !== null) NG.face += aWrap(tf - NG.face) * Math.min(1, dt * 14);
+  // each copied jump is a little wilder than the last
+  if (NG.copy && !NG.act && !NG.meet) {
+    const air = !q.g && q.y > 0.35; if (air && !NG.wasAir) { note(260, 0, 0.18, 'triangle', 0.1, 520); NG.spinV = f.ngOn === 1 && !ngHas(0) ? 6.283 * (NG.jumps + 1) : 0; }
+    if (!air && NG.wasAir && q.g && f.ngOn === 1 && !ngHas(0) && !dlg) { NG.jumps++; NG.still = 0; if (NG.jumps >= 3) NG.act = { k: 0, t: 0 }; else showMsg(NG.jumps === 1 ? '🌀 He copied your jump! 1 / 3' : '🌀 Whoa! He is getting dizzy! 2 / 3', 2); }
+    NG.wasAir = !q.g && (NG.wasAir || air);
+    // stand still: nothing to copy
+    const quiet = Math.hypot(p.vx, p.vz) < 0.1 && p.ground && !dlg && !PAN && A.wave <= 0 && A.cheer <= 0; NG.still = quiet && f.ngOn === 1 && !ngHas(2) ? NG.still + dt : 0;
+    const need = ngNext() === 2 ? 3.6 : 9, left = need - NG.still; if (NG.still > 0 && left < 2.4) { const n = Math.ceil(left / 0.8); if (n !== NG.hint) { NG.hint = n; note(300 + n * 40, 0, 0.1, 'triangle', 0.08); showMsg('🗿 Still... still... ' + n, 1); } if (left <= 0) NG.act = { k: 2, t: 0 }; } else NG.hint = 0;
+  } else { NG.wasAir = false; if (!NG.act) NG.still = 0; }
+  if (NG.spinV) { const k = Math.min(NG.spinV, NG.spinV * dt * 4 + dt * 3); NG.spin += k; NG.spinV -= k; if (NG.spinV < 0.02) { NG.spinV = 0; NG.spin = 0; } }
+  // put him there
+  ngPose(dt, NG.act ? 0 : vx, NG.act ? 0 : vz, vy, ground, sit); const bored = NG.still > 1.2 ? Math.min(1, NG.still - 1.2) : 0;
+  NG.m.position.set(NG.x, NG.y + (sit ? -0.28 : 0), NG.z); NG.m.rotation.set(0, NG.face + NG.spin, NG.act && NG.act.k === 0 ? Math.sin(NG.t * 9) * 0.14 : f.ngOn === 1 && NG.jumps ? Math.sin(NG.t * 7) * 0.05 * NG.jumps : 0); if (bored) U.head.rotation.z = Math.sin(NG.t * 3) * 0.3 * bored;
+  U.stars.visible = !!NG.act && NG.act.k === 0 || f.ngOn === 1 && NG.jumps === 2; U.stars.rotation.y = NG.t * 5; NG.shadow.position.set(NG.x, 0.05, NG.z); NG.shadow.scale.setScalar(0.55 * Math.max(0.5, 1 - NG.y * 0.1));
+  NG.wob = Math.max(0, NG.wob - dt * 0.6); const w = Math.sin(NG.t * 17) * NG.wob * 0.2 + Math.sin(NG.t * 2.2) * 0.012, J = NG.pud.userData.jig; J.scale.set(1 + w, 1 - w, 1 + w); J.rotation.z = Math.sin(NG.t * 11) * NG.wob * 0.14;
+  NG.T.x = NG.x; NG.T.z = NG.z; NG.T.mesh.position.set(NG.x, 0, NG.z);
+  if (NG.fin > 0) { NG.fin -= dt; if (Math.random() < 0.5) puff(PA, { x: NG_AT[0] + rnd(5), y: 4 + rnd(2), z: NG_AT[1] + rnd(5), vx: rnd(2), vy: 1, vz: rnd(2), grav: 4, life: 1.4, s0: 0.35, s1: 0.05, c0: [[1, 0.4, 0.9], [0.6, 0.5, 1], [1, 0.9, 0.3]][Math.floor(Math.random() * 3)] }); }
+  if (f.ngOn === 1 && ngNext() === undefined && !NG.act && inside && play && !dlg && !PAN) ngEnd();   // came back after a reload with all three done
+}
+function ngActStep(dt) {   // he is dizzy, or full of pudding, or bored. Returns: is he sitting?
+  const a = NG.act, U = NG.m.userData; a.t += dt;
+  if (a.k === 0) { NG.spin += dt * Math.max(0, 1.1 - a.t) * 14; if (!a.b && a.t > 1.1) { a.b = 1; NG.spinV = 0; NG.spin = 0; note(140, 0, 0.3, 'triangle', 0.16, 70); showMsg('💫 POOF! He is SO dizzy!', 2); ngPuffs(22, [0.85, 0.7, 1], 0.3, 2); NG.face = Math.atan2(PL.x - NG.x, PL.z - NG.z); } }
+  else if (a.k === 1) { if (!a.b && a.t > 0.7) { a.b = 1; NG.cherry.visible = false; U.cherry.visible = true; sfx.pop(); note(880, 0, 0.09, 'square', 0.1, 300); } if (a.t > 0.5) NG.face += aWrap(Math.atan2(PL.x - NG.x, PL.z - NG.z) - NG.face) * Math.min(1, dt * 8); }
+  else { if (!a.b) { a.b = 1; sfx.zzz(); showMsg('🥱 Nothing to copy! Nothing to copy!', 2); } if (U.anim) U.anim.sleep = Math.max(U.anim.sleep, a.t < 1.8 ? 0.4 : 0); }
+  if (a.t > (a.k === 1 ? 1.9 : 2.6) && mode === 'play' && !dlg && !PAN && !cine) { NG.act = null; NG.h.length = 0; NG.h.push({ t: NG.t, x: PL.x, y: PL.y, z: PL.z, vx: 0, vy: 0, vz: 0, face: PL.face, g: true, walk: 0, wv: 9, ch: 9 }); ngWin(a.k); }
+  return a.k === 0 ? a.t > 1.1 : a.k === 2 ? a.t > 0.5 : false;
+}
+const ngTell = () => { const g = ngGoal(outXZ(), landAt(outXZ()[0], outXZ()[1])); return { on: S.flags.ngOn || 0, got: S.flags.ngGot || 0, copy: NG.copy, off: NG.off, x: NG.x, y: NG.y, z: NG.z, face: NG.face, jumps: NG.jumps, still: NG.still, bonks: NG.bonks, act: NG.act ? NG.act.k : null, seen: !!(NG.m && NG.m.visible), goal: g ? g.label : null }; };
+// ======================= FAR AWAY: what is too far to make out costs almost nothing =======================
+// Only while a frame is drawn (farPut before the render, farBack after it), so no game rule, gate or other hide-and-show ever sees it:
+//   a friend, walker, car or Gloop farther than FAR_AT from the lens is drawn as ONE still painted copy of itself (13 to 26 draws become 1);
+//   a sign, label, mailbox or bird that would be a few pixels big is not drawn at all.
+// A copy is thrown away when he comes near and made again when he leaves, so it always looks like the last thing he saw there.
+const FAR_AT = 46, FAR_NEAR = 38, FAR_K = 34, FAR_MIN = 62;
+const FAR = { off: false, root: null, W: null, back: [], made: 0, n: 0, hid: 0, list: null, t: 0 };
+const _farB = new THREE.Box3(), _farV = new THREE.Vector3(), _farM = new THREE.Matrix4(), _farE = new THREE.Color();
+function farCopy(o, m) {   // one mesh in o's own space
+  o.updateMatrixWorld(true); const inv = _farM.copy(o.matrixWorld).invert().clone(), list = [];
+  (function walk(q) { if (!q.visible) return; if (q.isMesh && !q.isInstancedMesh && !Array.isArray(q.material) && q.geometry.attributes.normal && (!q.material.transparent || q.material.opacity > 0.75) && !q.material.map) list.push(q); q.children.forEach(walk); })(o);
+  if (list.length < 3) return null;
+  const parts = [], solid = [];
+  for (const q of list) { const vc = q.material.vertexColors && q.geometry.attributes.color; if (vc) parts.push(q); else solid.push(q); }
+  const mx = q => new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld);
+  const meshes = solid.length ? [mergeMeshes(solid, paintedM, mx)] : [];
+  for (const q of parts) { const one = mergeMeshes([q], paintedM, mx), src = looseGeo(q.geometry).attributes.color; one.geometry.setAttribute('color', src.clone()); meshes.push(one); }   // parts that already carry their colours keep them
+  let n = 0; for (const e of meshes) n += e.geometry.attributes.position.count;
+  const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) { const a = new Float32Array(n * 3); let at = 0; for (const e of meshes) { a.set(e.geometry.attributes[k].array, at); at += e.geometry.attributes[k].array.length; } g.setAttribute(k, new THREE.BufferAttribute(a, 3)); }
+  meshes.forEach(e => e.geometry.dispose()); g.computeBoundingSphere(); const c = new THREE.Mesh(g, m); c.castShadow = c.receiveShadow = true; c.visible = false; c.matrixAutoUpdate = false; return c;
+}
+function farList() {   // who can be swapped (people and cars) and who can only be left out (small single things), looked up again every second
+  const L = [], seen = new Set(), add = (o, m) => { if (o && !seen.has(o)) { seen.add(o); L.push({ o, m }); } };
+  for (const w of W.walkers) add(w.m, botPaintM); for (const c of W.cars) if (!c.digger) add(c.m, paintedM); if (W.bus) add(W.bus.m, paintedM);
+  for (const t of W.things) if (t.type === 'npc' || t.type === 'gloop') add(t.mesh, botPaintM);
+  if (W.regions) for (const G of GL.gloops || []) add(G.m, botPaintM);
+  const small = q => { if (seen.has(q) || q === FAR.root || q === W.moon || q === W.landRing || q.isLight || q.isPoints || q.isInstancedMesh || q.userData.region || (!q.position.x && !q.position.z)) return; if (q.userData.farR === undefined) { _farB.setFromObject(q); q.userData.farR = _farB.isEmpty() ? 1 : _farB.getSize(_farV).length() / 2; } if (q.userData.farR < 3.2) L.push({ o: q, r: q.userData.farR }); };
+  W.group.children.forEach(small); for (const R of W.regions || []) if (R.on) for (const g of R.root.children) if (g !== R.root.children[0]) g.children.forEach(small);
+  return L;
+}
+const farShown = o => { for (let q = o.parent; q && q !== W.group; q = q.parent) if (!q.visible) return false; return true; };   // not in a region that is put away
+function farPut() {
+  FAR.n = FAR.hid = 0; if (FAR.off || W.id !== 'city') return;
+  if (FAR.W !== W) { FAR.W = W; FAR.root = addG(new THREE.Group()); FAR.list = null; }
+  if (!FAR.list || ++FAR.t > 60) { FAR.list = farList(); FAR.t = 0; }
+  const c = camera.position; let budget = 2;
+  for (const e of FAR.list) {
+    const o = e.o; if (!o.visible || !o.parent) continue; const p = o.position, d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+    if (e.r !== undefined) { if (d > Math.max(FAR_MIN, e.r * FAR_K)) { o.visible = false; FAR.back.push(o); FAR.hid++; } continue; }
+    if (!farShown(o)) continue; let k = o.userData.farC; if (d < FAR_NEAR) { if (k) { FAR.root.remove(k); k.geometry.dispose(); } if (k !== undefined) o.userData.farC = undefined; continue; } if (d < FAR_AT) continue;
+    if (k === undefined) { if (budget-- <= 0) continue; k = o.userData.farC = farCopy(o, e.m); if (k) { FAR.root.add(k); FAR.made++; } }
+    if (!k) continue; if (d > (e.m === botPaintM ? 100 : 170)) { o.visible = false; FAR.back.push(o); FAR.hid++; continue; } o.updateMatrix(); k.matrix.copy(o.matrix); k.visible = true; o.visible = false; FAR.back.push(o, k); FAR.n++;
+  }
+}
+function farBack() { for (const o of FAR.back) o.visible = o.parent !== FAR.root; FAR.back.length = 0; }
+// ======================= PSST!: Dusty tells him about the big toys he has not found yet =======================
+// When nothing else is going on for a while, Dusty says "Psst!" about the nearest big toy he has never used, and a pillar of starlight stands on it for a little while.
+// It never touches the compass, the camera or Robo; it is quiet during a job, a tapped task, the night shift, the first minute and any ride; each toy is offered at most twice.
+// PS_ROWS: at() = where the light stands; ok() = he has found it; r = how near he must be to hear about it. New names here start ps / PS_. Saved: S.flags.psSaid { id: times }.
+const PS_GAP = 40, PS_LIGHT = 22;
+const PS_ROWS = [
+  { id: 'crane', r: 130, at: () => [CR_AT[0], CR_AT[1] + 6], ok: () => S.flags.crIn, say: 'Psst! See the BIG yellow crane by the train tracks? You can climb in and lift a BURGER!' },
+  { id: 'castle', r: 150, at: () => GL.gate, ok: () => S.visited.goocastle, say: 'Psst! Robo! You can go INSIDE the Goo Castle! There is a throne you can sit on!' },
+  { id: 'digger', r: 90, at: () => [W.digger.x, W.digger.z], ok: () => S.flags.dug, say: 'Psst! There is a real DIGGER over there! Dig dig dig!' },
+  { id: 'truck', r: 80, at: () => [W.truck.x, W.truck.z], ok: () => S.flags.psTruck, say: 'Psst! The FIRE TRUCK wants a driver! Splash splash!' },
+  { id: 'loop', r: 90, at: () => [STUNT.cx, STUNT.cz], ok: () => S.loops > 0 || S.flags.jumped, say: 'Psst! That is the STUNT PARK! Borrow a car and JUMP the ramps!' },
+];
+const PS = { t: 0, lit: 0, id: null, m: null, W: null };
+const psM = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+function psStep(dt) {   // each frame of play (from p15)
+  if (PL.car && PL.car.truck) S.flags.psTruck = 1;
+  if (W.id !== 'city') { PS.lit = 0; return; }
+  if (PS.W !== W) { PS.W = W; PS.m = addG(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.7, 46, 12, 1, true), psM)); PS.m.visible = false; PS.lit = 0; }
+  if (PS.lit > 0) {
+    const q = PS_ROWS.find(r => r.id === PS.id), a = q.at(); PS.lit = q.ok() || ncOn() || S.job || FOCUS || PL.riding ? 0 : PS.lit - dt; const d = Math.hypot(a[0] - PL.x, a[1] - PL.z);
+    PS.m.visible = PS.lit > 0; PS.m.position.set(a[0], terrainH(a[0], a[1]) + 23, a[1]); PS.m.rotation.y += dt * 0.5; psM.opacity = Math.min(1, PS.lit / 2, PS_LIGHT - PS.lit) * Math.min(1, Math.max(0, (d - 5) / 10)) * (0.5 + Math.sin(W.t * 3) * 0.1); return;   // it melts as he gets there
+  }
+  const busy = dlg || PAN || cine || fading || meterO || S.job || FOCUS || ncOn() || ncSleep || NG.copy || NG.act || S.flags.ngOn === 1 && Math.hypot(PL.x - NG_AT[0], PL.z - NG_AT[1]) < 40 || firstOn() || SE.fin || PL.riding || PL.driving || PL.boating || PL.kitten || S.crown === 1 || msgT > 0 || tipT > 0;
+  if (busy) { if (tipT > 0 || firstOn()) PS.t = Math.min(PS.t, PS_GAP - 8); return; }   // never on the heels of another tip
+  if ((PS.t += dt) < PS_GAP) return; PS.t = 0;
+  const n = S.flags.psSaid = S.flags.psSaid || {}; let best = null, bd = 1e9;
+  for (const q of PS_ROWS) { if (q.ok() || (n[q.id] || 0) >= 2) continue; const a = q.at(), d = Math.hypot(a[0] - PL.x, a[1] - PL.z) + (n[q.id] || 0) * 60; if (d < q.r && d > 9 && d < bd) { bd = d; best = q; } }
+  if (!best) return; n[best.id] = (n[best.id] || 0) + 1; PS.id = best.id; PS.lit = PS_LIGHT; dustySay(best.say, 8); sfx.sparkle();
+}
+// ======================= THE WHIRLY DUSTER'S MAGNET: pick up a car, fly it anywhere, let go =======================
+// A big red magnet hangs under the helicopter on a rope. Low over a car (traffic, borrowed, his own, the fire truck, the digger): tap ACTION = CLUNK, it comes along. Tap ACTION again = let go.
+// Holding ACTION is still "down" (r14): a tap is shorter than LF_TAP. Flown down until it stands on the ground, the car is set down softly by itself.
+// A dropped car bounces and nobody is hurt; in water, on a roof, on the rails or in a wall it goes BOING to the nearest free ground, so it can always be driven again. Names: lf / LF_. Saved: S.lifts.
+const LF_ROPE = 4.3, LF_REACH = 3.4, LF_TAP = 0.32;
+const LF = { W: null, c: null, st: null, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, sq: 0, cool: 0, rope: null, mag: null, held: -1, hop: null, n: 0, said: 0, near: null, mx: 0, my: 0, mz: 0 };
+const lfOwn = { own: true }, _lfA = new THREE.Vector3(), _lfB = new THREE.Vector3();
+function lfTall(c) { return c.truck ? 3 : 1.75; }   // from the wheels to the roof
+function lfNear() {   // the car under the helicopter that the magnet can reach
+  const p = PL; let best = null, bd = LF_REACH; const see = (c, x, y, z) => { const d = Math.hypot(x - p.x, z - p.z), up = p.y - y; if (d < bd && up > 0.8 && up < LF_ROPE + 5) { bd = d; best = c; } };
+  for (const c of W.cars) see(c, c.x, c.y || 0, c.z); if (S.car.own && W.carT && W.carT.model) see(lfOwn, W.carT.x, W.carT.y || 0, W.carT.z); return best;
+}
+function lfGrab(c) {
+  const t = c.own ? W.carT : c.t, m = c.own ? W.carT.mesh : c.m; Object.assign(LF, { c, st: 'up', x: m.position.x, y: m.position.y, z: m.position.z, vx: 0, vy: 0, vz: 0, face: c.own ? S.car.face : c.face || 0, sq: 1, n: LF.n + 1 });
+  const wasTraffic = !c.own && !c.lent; if (!c.own) c.lent = 'sky'; t.talk = false; t.x = t.z = 9999; if (!c.own) c.x = c.z = 9999;   // off the road: nobody waits for it, nobody bumps it
+  S.lifts = (S.lifts || 0) + 1; note(190, 0, 0.16, 'square', 0.14, 90); note(720, 0.05, 0.3, 'triangle', 0.12, 980); PL.fl.px += 0.05;
+  showMsg('🧲 CLUNK!', 1); if (LF.n === 1 || wasTraffic) dustySay(wasTraffic ? ['"WHEEE! My car can FLY!"', '"Beep boop! Higher, Robo! Higher!"', '"I always wanted to be a bird!"'][LF.n % 3] + ' Tap ACTION = let go!' : 'We are LIFTING it! Tap ACTION = let go!', 5);
+}
+function lfDrop() { LF.st = 'fall'; const f = PL.fl || {}; LF.vx = (f.vx || 0) * 0.8; LF.vz = (f.vz || 0) * 0.8; LF.vy = Math.min(0, f.vy || 0) * 0.5; LF.cool = 0.6; note(620, 0, 0.7, 'sine', 0.09, 170); showMsg('LET GO! 🚗', 0.9); }
+const lfBad = (x, z) => SEA.isles.some(s => Math.hypot(x - s.x, z - s.z) < s.r + 3) || inLake(x, z, -2) || onDock(x, z) || Math.abs(z - PLACE.trainZ) < 4 || W.things.some(t => (t.type === 'npc' || t.type === 'ng') && !t.gone && Math.hypot(t.x - x, t.z - z) < 2.6) || W.walkers.some(w => Math.hypot(w.x - x, w.z - z) < 2.2);
+function lfFits(x, z) {   // may a car stand here?
+  if (lfBad(x, z)) return false; const y = terrainH(x, z), q = { x, z }; pushOut(q, 1.5, y, 1.6); if (Math.hypot(q.x - x, q.z - z) > 0.02) return false; if (Math.abs(terrainH(x + 1.5, z) - y) + Math.abs(terrainH(x, z + 1.5) - y) > 1.6) return false;
+  let ok = true; eachCar((c, cx, cz) => { if (Math.hypot(cx - x, cz - z) < 4) ok = false; }); return ok && canStand(x, z, y) !== null;
+}
+function lfSpot(x, z) { for (let r = 0; r < 70; r += r < 8 ? 1.3 : 3) for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, qx = x + Math.sin(a) * r, qz = z + Math.cos(a) * r; if (lfFits(qx, qz)) return { x: qx, z: qz, y: terrainH(qx, qz) }; if (!r) break; } return x > 150 && z > -39 ? lfSpot(Math.max(190, Math.min(560, x)), -40) : freeNear(x, z); }   // out in the bay: back to the coast road side, never an islet he cannot walk to
+function lfPark() {
+  const c = LF.c, y = terrainH(LF.x, LF.z), t = c.own ? W.carT : c.t; t.x = LF.x; t.y = y; t.z = LF.z; t.talk = true;
+  if (c.own) { S.car.x = LF.x; S.car.z = LF.z; S.car.face = LF.face; } else { Object.assign(c, { lent: 'parked', awayT: 0, x: LF.x, y, z: LF.z, face: LF.face, cur: 0 }); LENT_KEEP[c.id] = { x: LF.x, y, z: LF.z, face: LF.face }; }
+  poseCar(c, LF.x, y, LF.z, LF.face, 1); (c.own ? W.carT.mesh : c.m).scale.setScalar(1); LF.c = null; LF.st = null; LF.cool = 0.15; saveGame();
+}
+function lfHop(why) { const e = lfSpot(LF.x, LF.z); LF.st = 'hop'; LF.hop = { t: 0, x0: LF.x, y0: LF.y, z0: LF.z, e, d: Math.min(1.7, 0.7 + Math.hypot(e.x - LF.x, e.z - LF.z) * 0.035) }; showMsg(why, 1.2); note(150, 0, 0.4, 'triangle', 0.15, 640); }
+function lfStep(dt) {   // every game step in the city (from stepHeliWorld, r14)
+  const H = W.heli, p = PL, fly = p.riding === 'heli' && H.st === 'fly', act = GAR.act;
+  if (LF.W !== W) { Object.assign(LF, { W, c: null, st: null, held: -1, near: null });
+    LF.rope = addG(part('c6', C(0x37474f), 0, -50, 0, 0.05, 1, 0.05)); const g = LF.mag = addG(new THREE.Group()); part('box', C(0xe53935), 0, 0.28, 0, 1.15, 0.36, 0.55, g); for (const s of [-1, 1]) { part('box', C(0xe53935), s * 0.42, -0.05, 0, 0.32, 0.5, 0.55, g); part('box', C(0xeceff1), s * 0.42, -0.36, 0, 0.34, 0.2, 0.57, g); } compactModel(g); dressShadows(g); dressShadows(LF.rope); }
+  if (LF.cool > 0) LF.cool -= dt; LF.rope.visible = LF.mag.visible = fly;
+  /* the tap: pressed and let go again quickly */
+  const busy = !fly || dlg || PAN || cine || mode !== 'play'; if (busy) { LF.held = -1; LF.wait = act; } else if (LF.wait) { LF.wait = act; } else if (act) {   /* (a press that began in a menu is not a tap) */ LF.held = LF.held < 0 ? 0 : LF.held + dt; } else { const tap = LF.held >= 0 && LF.held < LF_TAP; LF.held = -1; if (tap && LF.cool <= 0) { if (LF.st === 'up') lfDrop(); else if (!LF.c) { const c = lfNear(); if (c) lfGrab(c); else { note(240, 0, 0.1, 'square', 0.06, 200); showMsg('🧲 Fly low over a car!', 1.2); } } } }
+  LF.near = fly && !LF.c ? lfNear() : null;
+  if (LF.near && !S.lifts && !LF.said && tipT <= 0 && msgT <= 0) { LF.said = 1; dustySay('Psst! My helicopter has a MAGNET! Tap ACTION and pick up that car!', 6); }
+  const hx = H.x, hy = H.y + 0.2, hz = H.z;
+  if (LF.st === 'up' && !fly) lfDrop();   // he jumped out: down it comes too
+  if (LF.st === 'up') {   // hanging: it is left behind when he starts and swings on when he stops
+    const c = LF.c, T = lfTall(c), want = hy - LF_ROPE + 1.2 - T, k = Math.min(1, dt * 60);
+    LF.vx += ((hx - LF.x) * 16 - LF.vx * 2.4) * dt; LF.vz += ((hz - LF.z) * 16 - LF.vz * 2.4) * dt; LF.x += LF.vx * dt; LF.z += LF.vz * dt; const ox = LF.x - hx, oz = LF.z - hz, o = Math.hypot(ox, oz); if (o > 2.6) { LF.x = hx + ox / o * 2.6; LF.z = hz + oz / o * 2.6; }
+    LF.y += (want - LF.y) * Math.min(1, dt * 5) * k; const G = airFloor(LF.x, LF.z, 0.8, Math.max(LF.y + 1.5, hy - 1.5)); LF.face += Math.atan2(Math.sin(p.face - LF.face), Math.cos(p.face - LF.face)) * Math.min(1, dt * 1.6);
+    if (LF.y < G.h) { LF.y = G.h; if (GAR.act && LF.held > LF_TAP && LF.cool <= 0 && !G.wet && !G.roof && Math.abs(G.h - terrainH(LF.x, LF.z)) < 0.2 && lfFits(LF.x, LF.z)) { showMsg('⭐ SOFT LANDING! ⭐', 1.4); sfx.sparkle(); lfPark(); } }
+  } else if (LF.st === 'fall') {
+    LF.vy -= 22 * dt; LF.x += LF.vx * dt; LF.z += LF.vz * dt; LF.y += LF.vy * dt; const q = { x: LF.x, z: LF.z }; airBounds(q, LF.x); LF.x = q.x; LF.z = q.z;
+    const G = airFloor(LF.x, LF.z, 0.8, LF.y + 0.6), v = -LF.vy;
+    if (LF.y <= G.h) { LF.y = G.h; LF.sq = -Math.min(1, v / 14);
+      if (G.wet) { sfx.splash(); for (let i = 0; i < 34; i++) { const a = Math.random() * 6.283, s = 2 + Math.random() * 5; puff(PW, { x: LF.x, y: 0.2, z: LF.z, vx: Math.sin(a) * s, vy: 5 + Math.random() * 6, vz: Math.cos(a) * s, grav: 12, life: 1.2, s0: 0.24, s1: 0.12, c0: [0.8, 0.95, 1], a0: 0.95 }); } lfHop('💦 SPLASH! Brrr!'); }
+      else { sfx.land(); note(95, 0, 0.25, 'square', 0.12, 50); for (let i = 0; i < 14; i++) { const a = Math.random() * 6.283; puff(PN, { x: LF.x + Math.sin(a), y: G.h + 0.2, z: LF.z + Math.cos(a), vx: Math.sin(a) * 4, vy: 1, vz: Math.cos(a) * 4, drag: 2, life: 0.6, s0: 0.4, s1: 1.1, c0: [0.9, 0.88, 0.8], a0: 0.5 }); }
+        if (v > 5) { LF.vy = v * 0.42; LF.vx *= 0.5; LF.vz *= 0.5; showMsg(v > 16 ? 'BOING! BOING! 🚗' : 'BOING!', 0.9); }
+        else if (G.roof || Math.abs(G.h - terrainH(LF.x, LF.z)) > 0.2 || !lfFits(LF.x, LF.z)) lfHop('BOING! 🚗'); else { sfx.beep(); lfPark(); } } }
+  } else if (LF.st === 'hop') {   // one more big bounce, to where it can be driven again
+    const h = LF.hop, k = Math.min(1, (h.t += dt) / h.d); LF.x = h.x0 + (h.e.x - h.x0) * k; LF.z = h.z0 + (h.e.z - h.z0) * k; LF.y = h.y0 + (h.e.y - h.y0) * k + Math.sin(k * Math.PI) * 4.5; LF.face += dt * 6.283 / h.d; if (k >= 1) { LF.sq = -0.7; sfx.land(); sfx.beep(); lfPark(); }
+  }
+  LF.sq *= Math.exp(-dt * 7);
+  if (LF.c) { const c = LF.c, o = c.own ? W.carT.mesh : c.m, m = carModel(c), s = LF.sq; o.position.set(LF.x, LF.y + 0.02, LF.z); o.scale.set(1 - s * 0.16, 1 + s * 0.28, 1 - s * 0.16); if (m) { m.rotation.order = 'YXZ'; m.rotation.set(Math.max(-0.4, Math.min(0.4, LF.vz * 0.02)), LF.face, LF.st === 'up' ? Math.sin(W.t * 2.3) * 0.05 : 0); const w = m.userData.wheels; if (w && LF.st === 'up') w.forEach(q => { q.rotation.x += dt * 3; }); } }
+  if (fly) {   // the rope and the magnet
+    const up = LF.st === 'up', G = up ? 0 : airFloor(hx, hz, 0.3, hy).h, tx = up ? LF.x : hx - (PL.fl.vx || 0) * 0.05, tz = up ? LF.z : hz - (PL.fl.vz || 0) * 0.05, ty = up ? LF.y + lfTall(LF.c) + 0.5 : Math.max(G + 0.5, hy - LF_ROPE + 1.5); const k = up ? 1 : Math.min(1, dt * 7); LF.mx += (tx - LF.mx) * k; LF.my += (ty - LF.my) * k; LF.mz += (tz - LF.mz) * k; if (Math.hypot(LF.mx - hx, LF.mz - hz) > 8) { LF.mx = tx; LF.my = ty; LF.mz = tz; }
+    LF.mag.visible = LF.rope.visible = LF.my < hy; LF.mag.position.set(LF.mx, LF.my, LF.mz); LF.mag.rotation.y = p.face; _lfA.set(hx, hy, hz); _lfB.set(LF.mx, LF.my + 0.4, LF.mz).sub(_lfA); const L = _lfB.length(); LF.rope.position.copy(_lfA).addScaledVector(_lfB, 0.5); LF.rope.scale.y = L; LF.rope.quaternion.setFromUnitVectors(_crU, _lfB.multiplyScalar(-1 / (L || 1)));
+  }
+}
+const lfPrompt = A => LF.st === 'up' ? '🧲 tap ' + A + ': LET GO! · hold ' + A + ': down' : LF.near ? '🧲 tap ' + A + ': GRAB the car!' : '';
+const lfTell = () => ({ st: LF.st, c: LF.c ? (LF.c.own ? 'own' : LF.c.id) : null, near: !!LF.near, x: LF.x, y: LF.y, z: LF.z, n: LF.n, lifts: S.lifts || 0 });
 // ======================= CAMERA (smooth 3rd-person follow; drag to turn it) =======================
 const cam = { yaw: Math.PI, pitch: 0.42, dist: 9.5, tx: 0, ty: 0, tz: 0, manualT: 0, rush: 0 };
 // 🎥 Ben's idea: change the camera! Tap 🎥 (or press V) to switch views; the mouse wheel zooms too.
@@ -7252,6 +7561,10 @@ function updateCamera(dt, mv) {
   const k = Math.min(1, dt * 6); cam.tx += (tgt.x - cam.tx) * k; cam.tz += (tgt.z - cam.tz) * k; cam.ty += (tgt.y - cam.ty) * Math.min(1, dt * 5);
   const dist = pf ? pf.d : W.room ? Math.max(10.5, W.room.d * 0.72) : p.driving ? Math.max(11, cam.dist) + cam.rush * 6 : p.boating ? Math.max(11, cam.dist) + cam.rush * 5 : cam.dist + rv.d + (p.riding ? cam.rush * 4 : 0), pitch = cam.pitch + (W.room ? 0 : rv.pitch), cp = Math.cos(pitch);
   camera.position.set(cam.tx + Math.sin(cam.yaw) * cp * dist, cam.ty + Math.sin(pitch) * dist, cam.tz + Math.cos(cam.yaw) * cp * dist);
+  if (W.room) {   // dragged round in a room, the lens stops at the side and back walls instead of going through them and looking at their outside
+    const hw = W.room.w / 2 - 0.35, bz = -W.room.d / 2 + 0.35, c = camera.position; let t = 1; const dx = c.x - cam.tx, dz = c.z - cam.tz; if (Math.abs(c.x) > hw && Math.abs(dx) > 1e-3) t = Math.min(t, (Math.sign(dx) * hw - cam.tx) / dx); if (c.z < bz && dz < -1e-3) t = Math.min(t, (bz - cam.tz) / dz);
+    if (t < 1) { t = Math.max(0.12, t); c.set(cam.tx + dx * t, cam.ty + (c.y - cam.ty) * Math.max(t, 0.55), cam.tz + dz * t); }
+  }
   if (W.id === 'city') camAvoid(dt, dist, pitch);
   camera.lookAt(cam.tx, cam.ty, cam.tz);
 }
@@ -7455,7 +7768,7 @@ function getObjective() {
   else if (S.crown === 1) { L = { scene: 'city', x: -8, z: -13, label: '👑 King Gloop' }; hint = 'Bring the crown back to King Gloop on the park bench!'; }
   else if (S.job) { L = jobLoc(); hint = JOB(S.job).text; }
   else { const f = FOCUS && TASKS.find(q => q.id === FOCUS && S.tasks[q.id] !== 2 && locOf(q.at));   // 🧭 the task Ben tapped in the list
-    const land = !f && landAt(p[0], p[1]), o = f ? null : W.id === 'city' && firstGoal() || seGoal(p, land) || (land && land.todo());   /* ⭐ the Star Engines lead, and their start is the city's default (r21) */   // then the first minute's offers (r16), then what there is to do in the land he stands in
+    const land = !f && landAt(p[0], p[1]), o = f ? null : W.id === 'city' && firstGoal() || ngGoal(p, land) || seGoal(p, land) || (land && land.todo());   /* ⭐ the Star Engines lead, and their start is the city's default (r21) */   // then the first minute's offers (r16), then what there is to do in the land he stands in
     const t = f || (!o && !wildAt(p[0], p[1]) && TASKS.find(q => !q.land && S.tasks[q.id] !== 2 && locOf(q.at)));
     if (o) { L = Object.assign({ scene: 'city' }, o); hint = o.hint; } else if (t) { L = locOf(t.at); hint = t.icon + ' ' + t.text; } else { L = nearestTodo(p[0], p[1]); if (L) hint = L.hint; } }
   if (!L) return null;
@@ -7539,7 +7852,7 @@ function menuKey(key, rep, btns) {
   btns.forEach((b, i) => $(b).classList.toggle('sel', i === menuSel));
 }
 function pause() { if (PAN) closePanel(); mode = 'pause'; keys.clear(); $('pause').hidden = false; menuSel = 0; menuKey('', false, pauseBtns); $('musicBtn').textContent = '🎵 MUSIC: ' + (musicOn ? 'ON' : 'OFF'); }
-function resume() { mode = 'play'; $('pause').hidden = true; $('log').hidden = true; $('album').hidden = true; }
+function resume() { mode = 'play'; LF.wait = true; LF.held = -1;   /* the press that closes the menu is not the magnet's (r28) */ $('pause').hidden = true; $('log').hidden = true; $('album').hidden = true; }
 let logFrom = 'play';
 function openLog() {
   if (mode === 'play' && (dlg || cine)) return;
@@ -7689,11 +8002,11 @@ function frame(dt) {
   updatePool(PA, dt); updatePool(PN, dt); updatePool(PW, dt);
   skyBall.position.copy(camera.position); starPts.position.copy(camera.position);
   if (cine && cine.space !== undefined) { const k = cine.space; skyMat.uniforms.top.value.lerp(new THREE.Color(STATION.sky[1]), k * 0.1); skyMat.uniforms.bot.value.lerp(new THREE.Color(STATION.sky[0]), k * 0.1); starPts.visible = starPts.visible || k > 0.4; }
-  if (mode === 'play') { stepTop(dt); stepFirst(); stepHarborLife(dt); gcStep(dt); stepFarCity(); }
+  if (mode === 'play') { stepTop(dt); stepFirst(); stepHarborLife(dt); gcStep(dt); psStep(dt); stepFarCity(); }
   if (mode === 'play' && ++hudN % 4 === 0) hud();
   if (mode === 'play' && frameN % 600 === 0 && !cine) saveGame();
   sndStep(dt); musicTick();
-  renderer.render(scene, camera);
+  farPut(); try { renderer.render(scene, camera); } finally { farBack(); }   // far things cost one draw or none (r26)
 }
 function loop(now) {
   requestAnimationFrame(loop);
@@ -7779,7 +8092,11 @@ requestAnimationFrame(loop);
     def('snowmobile', () => !!SN.mo.on, false); def('snowAir', () => S.snBestAir || 0, 0); def('snowBall', () => SN.ball.r, 0); def('snowMan', () => S.flags.snMan || 0, 0); def('snowSled', () => !!SN.sled, false); def('snowHits', () => S.snHits || 0, 0);
     def('snd', () => sndTell(), null);                         // cycle 8, sound (r22): { on engine engHz engGain rms peak song land hush voices by ... }
     def('se', () => { const g = seGoal(outXZ(), landAt(outXZ()[0], outXZ()[1])); return { on: S.flags.seOn || 0, got: S.flags.seGot || 0, n: seCount(), goal: g ? g.label : null, hint: g ? g.hint : null, mech: SE.m.hits, fall: SE.m.fall, bub: S.flags.seBub || 0, fin: SE.fin ? SE.fin.ph : null, burp: SE.bt }; }, null);   // cycle 8, the story lane (r21)
+    def('ng', () => ngTell(), null);                           // cycle 10, Nega-Robo the copycat (r25)
     def('crane', () => crTell(), null);                        // cycle 9, the big crane (r23)
+    def('far', () => ({ swapped: FAR.n, hidden: FAR.hid, made: FAR.made }), null);   // cycle 10 (r26)
+    def('psst', () => ({ t: PS.t, lit: PS.lit, id: PS.id, said: S.flags.psSaid || {} }), null);   // cycle 10 (r27)
+    def('lift', () => lfTell(), null);   // cycle 10 (r28)
     window.__rc = rc;
 
     window.__rcDebug = {
