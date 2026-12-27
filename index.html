@@ -981,8 +981,8 @@ function lkPostInit() {
 function lkTargets(w, h) {
   const P = LK_POST, type = GFX.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, o = { type, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false };
   if (P.scene) P.scene.dispose(); for (const t of P.down) t.dispose(); for (const t of P.up) t.dispose(); P.down = []; P.up = [];
-  if (renderer.capabilities.isWebGL2) { P.scene = new THREE.WebGLMultisampleRenderTarget(w, h, Object.assign({}, o, { depthBuffer: true })); P.scene.samples = GFX.tier >= 2 ? 4 : 2; }
-  else P.scene = new THREE.WebGLRenderTarget(w, h, Object.assign({}, o, { depthBuffer: true }));
+  if (renderer.capabilities.isWebGL2) { P.scene = new THREE.WebGLMultisampleRenderTarget(w, h, Object.assign({}, o, { depthBuffer: true, stencilBuffer: true /* 24-bit depth: without it three r128 gives the target 16 bits and streets, rugs and decals fight the ground from the air */ })); P.scene.samples = GFX.tier >= 2 ? 4 : 2; }
+  else P.scene = new THREE.WebGLRenderTarget(w, h, Object.assign({}, o, { depthBuffer: true, stencilBuffer: true /* 24-bit depth: without it three r128 gives the target 16 bits and streets, rugs and decals fight the ground from the air */ }));
   let dw = w, dh = h; const first = GFX.tier >= 2 ? 2 : 4;
   for (let i = 0; i < P.n; i++) { const f = i === 0 ? first : 2; dw = Math.max(2, Math.round(dw / f)); dh = Math.max(2, Math.round(dh / f)); P.down.push(new THREE.WebGLRenderTarget(dw, dh, o)); if (i < P.n - 1) P.up.push(new THREE.WebGLRenderTarget(dw, dh, o)); }
   P.w = w; P.h = h;
@@ -1851,8 +1851,15 @@ function gdCover() {
     D[k] = ok; D[k + 1] = land * 80; D[k + 2] = 0; D[k + 3] = 255; }
   for (const s of W.solids) { if (s.x1 < x0 || s.x0 > x0 + N || s.z1 < z0 || s.z0 > z0 + N || s.x1 - s.x0 > 60 || s.z1 - s.z0 > 60 || (s.x1 - s.x0) * (s.z1 - s.z0) < 1.5) continue; if (s.y0 > terrainH((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2) + 0.7) continue;
     for (let j = Math.max(0, Math.floor(s.z0 - 0.4 - z0)); j < Math.min(N, Math.ceil(s.z1 + 0.4 - z0)); j++) for (let i = Math.max(0, Math.floor(s.x0 - 0.4 - x0)); i < Math.min(N, Math.ceil(s.x1 + 0.4 - x0)); i++) D[(j * N + i) * 4] = 0; }
+  for (const f of W.gdFlat || []) { if (f[1] < x0 || f[0] > x0 + N || f[3] < z0 || f[2] > z0 + N) continue; for (let j = Math.max(0, Math.floor(f[2] - z0)); j < Math.min(N, Math.ceil(f[3] - z0)); j++) for (let i = Math.max(0, Math.floor(f[0] - x0)); i < Math.min(N, Math.ceil(f[1] - x0)); i++) D[(j * N + i) * 4] = 0; }
   gdWin.mT.needsUpdate = true; gdWin.hT.needsUpdate = true; gdWin.cx = p.x; gdWin.cz = p.z; gdWin.on = true;
   U.uGdMask.value = gdWin.mT; U.uGdHt.value = gdWin.hT; U.uGdR.value.set(x0, z0, N, N); U.uGdHN.value.set(N, N); U.uGdWin.value = 1; W.gdBlades.geometry.setDrawRange(0, Math.floor(W.gdBlades.geometry.attributes.position.count * 0.7 / 3) * 3);   /* the other lands are sparser: fewer triangles drawn */
+}
+function gdFlats(root) {   // from region() (r11), before its bake: a flat slab laid on the ground (a yard, a pad, an apron) is noted so no blade grows through it, in the city mask and in gdCover's window alike
+  const box = new THREE.Box3(), L = W.gdFlat = W.gdFlat || []; root.updateMatrixWorld(true);
+  root.traverse(o => { if (!o.isMesh || !o.geometry || o.userData.fl || o.material.transparent) return; o.geometry.boundingBox || o.geometry.computeBoundingBox(); box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    const sx = box.max.x - box.min.x, sz = box.max.z - box.min.z; if (box.max.y - box.min.y > 0.35 || sx * sz < 3 || sx > 200 || sz > 200) return;
+    if (Math.abs(box.min.y - terrainH((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2)) < 0.5) L.push([box.min.x - 0.25, box.max.x + 0.25, box.min.z - 0.25, box.max.z + 0.25]); });
 }
 function flGround(x0, x1, z0, z1, paint) { (W.flGrounds = W.flGrounds || []).push([x0, x1, z0, z1, paint]); }   // from regionGround (r11): what the ground of each land is painted with
 function gdCityDone() {   // from buildCity, before the bake (W.stat still holds every still part, each on its own)
@@ -1871,6 +1878,7 @@ function gdCityDone() {   // from buildCity, before the bake (W.stat still holds
     if (o.material === gdStreetM) cut(box.min.x - 0.35, box.max.x + 0.35, box.min.z - 0.35, box.max.z + 0.35); else if (box.min.y < 0.5 && box.max.y > -0.2 && (box.max.y - box.min.y < 0.5 || sx * sz > 6)) cut(box.min.x - 0.2, box.max.x + 0.2, box.min.z - 0.2, box.max.z + 0.2); };
   W.stat.traverse(lie); for (const o of W.group.children) if (!o.userData.region && o.isMesh) lie(o);
   for (const s of W.solids) if (s.x1 - s.x0 < 60 && s.z1 - s.z0 < 60 && s.y0 < 0.6 && (s.x1 - s.x0) * (s.z1 - s.z0) > 1.5) cut(s.x0 - 0.3, s.x1 + 0.3, s.z0 - 0.3, s.z1 + 0.3);
+  for (const f of W.gdFlat || []) cut(f[0], f[1], f[2], f[3]);   /* the regions' yards, pads and aprons (gdFlats) */
   if (typeof SE !== 'undefined' && SE.feet) { const Q = SE.feet.geometry.attributes.position; for (let i = 0; i < Q.count; i += 5) cut(Q.getX(i) - 0.25, Q.getX(i) + 0.25, Q.getZ(i) - 0.25, Q.getZ(i) + 0.25); }   /* no blades through the goo footprints (r21) */
   const mT = new THREE.DataTexture(mask, GD_W, GD_D, THREE.LuminanceFormat); mT.magFilter = mT.minFilter = THREE.LinearFilter; mT.needsUpdate = true; gdU.uGdMask.value = mT; gdWin.cityM = mT; gdWin.cityH = hT; gdWin.on = false; gdU.uGdR.value.set(GD_X0, GD_Z0, GD_W, GD_D); gdU.uGdHN.value.set(120, 116); gdU.uGdWin.value = 0;
   const m = new THREE.Mesh(gdBladeGeo(), gdBladeMat()); m.frustumCulled = false; m.receiveShadow = true; m.userData.noCast = 1; m.castShadow = false;
@@ -4757,7 +4765,8 @@ function stepWorld(dt) {
     const dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz) + (p.riding ? 1e3 : 0);   // nothing on the ground is touched from a ride
     if (t.pick && d < (t.r || 1.6) && (!t.y3 || Math.abs(p.y + 0.6 - t.y) < 1.6) && !p.driving) { pickUp(t); continue; }
     if (t.spin) { t.spin.rotation.y = W.t * 2; t.mesh.position.y = t.y + Math.sin(W.t * 2 + t.x) * 0.2; }
-    if (t.type === 'door' && !(t.shop === 'home' && firstOn()) && !p.driving && !p.boating && d < 1.0 && (p.vx * -t.out[0] + 0) !== null) { const nx = (t.out[0] - t.x), nz = (t.out[1] - t.z), n = Math.hypot(nx, nz) || 1; if ((p.vx * -nx + p.vz * -nz) / n > 2.5) { enterShop(t.shop); return; } }
+    if (t.type === 'door' && !(t.shop === 'home' && (firstOn() || (S.flags.seOn === 1 && !seHas(1))))   /* review 14: the goo bubble is behind his house, and the straight line to it runs through this door (rule 7): TALK still opens it */
+       && !p.driving && !p.boating && d < 1.0 && (p.vx * -t.out[0] + 0) !== null) { const nx = (t.out[0] - t.x), nz = (t.out[1] - t.z), n = Math.hypot(nx, nz) || 1; if ((p.vx * -nx + p.vz * -nz) / n > 2.5) { enterShop(t.shop); return; } }
     if (t.type === 'exit' && !fading && p.z > t.z - 0.1 && p.vz > 2) { exitShop(); return; }
     if (t.type === 'mailbox') { const glow = jobHas('box:' + t.house) && !jobHas('bag') && !jobHas('pick'); if (glow) mailGlowM.emissiveIntensity = 0.8 + Math.sin(W.t * 6) * 0.3; t.model.children[0].material = glow ? mailGlowM : C(0x1e88e5); }
     if (t.hop > 0) { t.hop--; t.mesh.position.y = t.y + Math.abs(Math.sin(t.hop * 0.3)) * 0.4; }
@@ -5901,7 +5910,7 @@ function region(name, x, z, show, build, o = {}) {
   const R = Object.assign({ name, x, z, show, hide: show + 16, on: false, root: new THREE.Group() }, o), keepS = W.stat, keepG = W.group;
   W.stat = new THREE.Group(); W.group = new THREE.Group(); scene.add(W.stat);
   apRec = [];   /* the far copy seen from the plane (r30) */
-  try { build(R); apCard(R, apRec); const tnM = tnBake(); bakeStatic(); if (tnM) W.stat.add(tnM); } finally { apRec = null; scene.remove(W.stat); R.root.add(W.stat); R.root.add(W.group); W.stat = keepS; W.group = keepG; }
+  try { build(R); if (typeof gdFlats === 'function') gdFlats(W.stat); apCard(R, apRec); const tnM = tnBake(); bakeStatic(); if (tnM) W.stat.add(tnM); } finally { apRec = null; scene.remove(W.stat); R.root.add(W.stat); R.root.add(W.group); W.stat = keepS; W.group = keepG; }
   R.root.visible = false; R.root.userData.region = true; keepG.add(R.root); (W.regions = W.regions || []).push(R); return R;
 }
 function regionGround(x0, x1, z0, z1, step, paint, m) {   // m: its own material (Gloop Land's glossy ground), else the shared matt one
