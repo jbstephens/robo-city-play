@@ -169,7 +169,7 @@ function checkTrophies() {
 }
 
 // ---------- sound (gentle! everything goes through one quiet master volume) ----------
-let actx = null, master = null, musicBus = null;
+let actx = null, master = null, musicBus = null, engBus = null, ambBus = null, musicLP = null, sndAn = null;   // engBus = machines, ambBus = places; their levels (and the music's) are set in ONE place: sndStep, r22-sound
 let musicOn = true; try { musicOn = localStorage.getItem('robocity3dMusic') !== 'off'; } catch (_) {}
 function wakeAudio() {
   if (!actx) {
@@ -178,7 +178,10 @@ function wakeAudio() {
       master = actx.createGain(); master.gain.value = 0.26;
       const comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 6;
       master.connect(comp); comp.connect(actx.destination);
-      musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(master);
+      musicLP = actx.createBiquadFilter(); musicLP.type = 'lowpass'; musicLP.frequency.value = 19000; musicLP.Q.value = 0.3; musicLP.connect(master);
+      musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(musicLP);
+      engBus = actx.createGain(); engBus.connect(master); ambBus = actx.createGain(); ambBus.connect(master);
+      sndAn = actx.createAnalyser(); sndAn.fftSize = 4096; comp.connect(sndAn);   // listens at the very end (telemetry only: __rc.snd)
       setupMusicFx();
     } catch (_) { actx = null; }
   }
@@ -272,6 +275,10 @@ function leadVoice(m, t, dur, vol, kind, out, echo = true) {
     g = envGain(t, 0.004, vol, 0.25, Math.min(dur, 0.6), 0.25, out);
     const parts = kind === 'steel' ? [[1, 1], [2, 0.35], [3.01, 0.12]] : [[1, 1], [2.01, 0.25], [4.02, 0.12], [5.4, 0.05]];
     for (const [k, v] of parts) { const pg = actx.createGain(); pg.gain.value = v; osc('sine', f * k, t, end).connect(pg); pg.connect(g); }
+  } else if (kind === 'blub') {                        // 🟣 Gloop Land: every note is a bubble: it scoops up from below and wobbles
+    g = envGain(t, 0.02, vol * 1.25, 0.6, dur, 0.14, out);
+    const lp = lowpass(500, 6, t); lp.frequency.linearRampToValueAtTime(2300, t + 0.09); lp.frequency.setTargetAtTime(800, t + 0.1, 0.12); lp.connect(g);
+    for (const [ty, k] of [['sine', 1], ['triangle', 1], ['square', 0.5]]) { const o = osc(ty, f * k * 0.62, t, end), pg = actx.createGain(); pg.gain.value = ty === 'square' ? 0.18 : 0.5; o.frequency.exponentialRampToValueAtTime(f * k, t + 0.08); o.connect(pg); pg.connect(lp); }
   } else {
     g = envGain(t, kind === 'flute' || kind === 'glass' ? 0.035 : 0.012, vol, 0.8, dur, 0.12, out);
     const types = { saw: ['sawtooth', 'sawtooth'], square: ['square', 'square'], brass: ['sawtooth', 'sawtooth'],
@@ -352,6 +359,7 @@ function drumHit(kind, t, vol, out) {
   else if (kind === 'c') { for (let i = 0; i < 3; i++) noiseHit(t + i * 0.011, 'bandpass', 1500, 2, vol, 0.03 + (i === 2 ? 0.1 : 0), out); }
   else if (kind === 'x') noiseHit(t, 'highpass', 4000, 0.5, vol, 1.2, out);          // crash cymbal
   else if (kind === 'r') { const o = osc('sine', 2400, t, t + 0.06), g = actx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.002); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04); o.connect(g); g.connect(out); }
+  else if (kind === 'j') { noiseHit(t, 'bandpass', 6200, 2.5, vol, 0.09, out); const g = actx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * 0.35, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.14); g.connect(out); for (const f of [2793, 3520, 4186]) osc('sine', f, t, t + 0.15).connect(g); }   // 🔔 sleigh bells
   else if (kind === 't') {                             // tom
     const o = osc('sine', 140, t, t + 0.3); o.frequency.exponentialRampToValueAtTime(75, t + 0.25);
     const g = actx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28); o.connect(g); g.connect(out);
@@ -442,8 +450,21 @@ const STYLES = {
     V: { k: 'x...x...x...x...', s: '....x..x....x.xx', h: 'x.x.x.x.x.x.x.x.', bass: 'R...5...R...5...', arp: '0.1.2.1.0.1.2.1.' },
     C: { k: 'x...x...x...x...', s: '....x..x....x.xx', h: 'x.x.x.x.x.x.x.x.', o: '..............x.', bass: 'R.R.5.5.R.R.O.5.', arp: '0121312101213121' },
     B: { k: 'x.......x.......', s: 'x.x.x.x.x.x.xxxx', bass: 'R-------5-------', arp: '0...1...2...3...' } },
+  bounce: {   // 🟣 squishy: the bass hops up an octave and back, a round tom answers it
+    I: { k: 'x.......x.......', t: '......x.......x.', bass: 'R..O..R.R..O..5.' },
+    V: { k: 'x.....x.x.......', t: '....x.......x..x', h: '..x...x...x...x.', bass: 'R..O..R.R..O..5.', arp: '..0...2...1...2.' },
+    C: { k: 'x...x...x...x...', t: '..x...x...x...xx', c: '....x.......x...', bass: 'R.O.R.O.5.O.R.O.', arp: '0.2.1.2.0.2.1.3.' },
+    B: { k: 'x.......x.......', t: '......x.......x.', bass: 'R-....O-R-....5-', arp: '0...1...2...3...' } },
+  sleigh: {   // ❄️ trotting along with bells on
+    I: { j: 'x...x...x...x...', bass: 'R-------5-------', arp: '0...2...1...2...' },
+    V: { k: 'x.......x.......', j: 'x...x.x.x...x.x.', r: '....x.......x...', bass: 'R...5...R...5...', arp: '0.2.1.2.0.2.1.2.' },
+    C: { k: 'x...x...x...x...', s: '....x.......x...', j: 'x.x.x.x.x.x.x.x.', bass: 'R...5...O...5...', arp: '0123212301232123' },
+    B: { k: 'x...............', j: 'x.......x.......', bass: 'R-------5-------', arp: '3...2...1...2...' } },
+  lull: {   // 🌙 hardly there: one low note, a music box
+    I: { bass: 'R---------------', arp: '0.......2.......' }, V: { bass: 'R---------------', arp: '0...1...2...1...' },
+    C: { bass: 'R-------5-------', arp: '0...1...2...3...' }, B: { bass: 'R---------------', arp: '2.......1.......' } },
 };
-const DRUM_VOL = { k: 0.55, s: 0.3, h: 0.07, o: 0.06, c: 0.22, r: 0.09, t: 0.32, x: 0.1 };
+const DRUM_VOL = { j: 0.05, k: 0.55, s: 0.3, h: 0.07, o: 0.06, c: 0.22, r: 0.09, t: 0.32, x: 0.1 };
 function compileSong(id, def) {
   const sc = SCALES[def.scale || 'major'], spb = def.beats === 3 ? 12 : 16, per = spb / 2;
   const secs = {};
@@ -476,13 +497,13 @@ function scheduleStep(S, pos, t) {
   const swing = st % 2 ? (S.swing || 0) * sd : 0, tt = t + swing;
   const ch = chordAt(S, b, st);
   // 🥁 drums
-  for (const d of ['k', 's', 'h', 'o', 'c', 'r', 't']) {
+  for (const d of ['k', 's', 'h', 'o', 'c', 'r', 't', 'j']) {
     let pat = sty[d];
-    if (b.last && st >= S.spb - 4 && (d === 's' || d === 't') && b.f !== 'T') pat = 'xxxxxxxxxxxxxxxx';   // drum fill at the end of each part
+    if (!S.calm && b.last && st >= S.spb - 4 && (d === 's' || d === 't') && b.f !== 'T') pat = 'xxxxxxxxxxxxxxxx';   // drum fill at the end of each part
     if (b.f === 'V' && b.rep === 1 && b.i < 2 && d === 's') continue;                                    // verse 1 starts gently
     if (pat && pat[st] === 'x') { drumHit(d, tt, DRUM_VOL[d] * (d === 's' && b.last && st >= S.spb - 4 ? 0.6 + (st - S.spb + 4) * 0.12 : 1), out); logNote('drum' + d, 0, b); }
   }
-  if (st === 0 && b.i === 0 && (b.key === 'C' || b.f === 'B')) { drumHit('x', t, DRUM_VOL.x, out); logNote('drumx', 0, b); }
+  if (!S.calm && st === 0 && b.i === 0 && (b.key === 'C' || b.f === 'B')) { drumHit('x', t, DRUM_VOL.x, out); logNote('drumx', 0, b); }
   // 🎸 bass
   const bp = sty.bass;
   if (bp && bp[st] !== '.' && bp[st] !== '-') {
@@ -520,8 +541,8 @@ const SONG_REQ = (JB && JB.song) || (/[?&]song=([a-z]+)/.exec(location.search) |
 function fadeOutSong() {                               // the old song slides away quietly (no pops)
   if (songOut && actx) {
     const g = songOut, t = actx.currentTime;
-    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.4);
-    setTimeout(() => { try { g.disconnect(); } catch (_) {} }, 1500);
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.9);
+    setTimeout(() => { try { g.disconnect(); } catch (_) {} }, 1800);
   }
   songOut = null;
 }
@@ -537,7 +558,7 @@ function musicTick() {
   const S = SONGS[song];
   if (!songOut) {                                      // a new song (or music back on): fade in over half a second
     const t = actx.currentTime;
-    songOut = actx.createGain(); songOut.gain.setValueAtTime(0, t); songOut.gain.linearRampToValueAtTime(1, t + 0.5); songOut.connect(musicBus);
+    songOut = actx.createGain(); songOut.gain.setValueAtTime(0, t); songOut.gain.linearRampToValueAtTime(1, t + 0.8); songOut.connect(musicBus);
     if (delayNode) delayNode.delayTime.setValueAtTime(stepDur(S) * 3, t);                        // dotted-8th echo
     nextT = 0;
   }
@@ -564,7 +585,34 @@ const CITY_SEC = {
        mel: "1' - 6 . 4 . 6 1' | 2' - 7 . 5 . 7 2' | 3' - - 7 5 - 3 . | 6 - - - 1' . 3' . | 4' - 3' . 1' . 6 . | 5' - 4' . 2' . 7 . | 1' . 3' . 5' - 3' . | 1' - - - . 5 6 7" },
   B: { ch: '6 3 4 1 2 5 4 5',
        mel: "6 . 1' . 3' - 1' . | 7 . 5 . 3 - 5 . | 6 . 4 . 1' - 4' . | 3' - - - 1' . . . | 2' . 6 . 4 . 2 . | 5 . 7 . 2' - 5' . | 4' - 1' - 6 - 4 - | 5 - - - 5 6 7 1'" } };
+// the songs of the three lands (each has its night colour below: the same tune, slower, softer, no drums)
+const HARBOR_SEC = {
+  I: { ch: '1 4 5 1', mel: "5 . 3 5 1' . 5 . | 6 . 4 6 1' - . . | 7 . 5 7 2' . 7 . | 1' - - - . . . ." },
+  V: { ch: '1 4 1 5 1 4 5 1', mel: "3 . 5 . 1' . 5 3 | 4 . 6 . 1' - 6 . | 5 . 3 . 1 . 3 5 | 2 - - - 5 . . . | 3 . 5 . 1' . 5 3 | 4 . 6 . 4' - 1' . | 7 . 2' . 7 . 5 . | 1' - - - . 5 6 7" },
+  C: { ch: '4 5 1 6 4 5 1 1', mel: "1' - . 6 4 . 6 . | 2' - . 7 5 . 7 . | 3' - . 1' 5 . 1' . | 3' - - - 1' . 6 . | 4' - . 1' 6 . 1' . | 5' - . 2' 7 . 2' . | 3' . 1' . 5 . 3 . | 1' - - - . . . ." },
+  B: { ch: '6 3 4 5', mel: "6 . 1' . 3' - 1' . | 7 . 5 . 3 - . . | 4 . 6 . 1' - 4' . | 2' - - - 7 . 5 ." } };
+const GLOOP_SEC = {
+  I: { ch: '1 b7 4 1', mel: "1 . . 1 3 . 5 . | b7, . . b7, 2 . 4 . | 4 . . 6 1' . 6 . | 5 - 3 - 1 . . ." },
+  V: { ch: '1 1 4 4 1 b7 4 1', mel: "1 . 3 . 5 . 3 1 | . . 5 . 3 - . . | 4 . 6 . 1' . 6 4 | . . 1' . 6 - . . | 5 . 3 . 5 . 1' . | b7 . 4 . 2 - . . | 4 . 4 . 6 . 4 . | 5 . 3 . 1 - . ." },
+  C: { ch: '4 1 b7 4 4 1 5 1', mel: "1' . . 6 4 . 6 . | 5 . . 3 1 . 3 . | 4 . . 2 b7, . 2 . | 6 . 1' . 4' - . . | 1' . . 6 4 . 6 . | 3' . . 1' 5 . 1' . | 2' . 7 . 5 . 7 . | 1' . 1' . 1' - . ." },
+  B: { ch: '6 4 6 5', mel: "6 - - 3 1' - . . | 4 - - 6 1' - . . | 6 - - 1' 3' - . . | 5 . 5 . 7 . 2' ." } };
+const SNOW_SEC = {
+  I: { ch: '1 6 4 5', mel: "5' . 3' . 1' . 3' . | 1' . 6 . 3' . . . | 4' . 1' . 6 . 1' . | 2' - - - 7 . . ." },
+  V: { ch: '1 5 6 3 4 1 2 5', mel: "5 . 5 3 5 . 1' . | 7 . 7 5 2' - . . | 1' . 1' 6 3' . 1' . | 7 - 5 - 3 . . . | 6 . 6 4 1' . 6 . | 5 . 3 . 1' - . . | 2' . 6 . 4 . 6 . | 7 - - - 5 6 7 ." },
+  C: { ch: '1 4 5 1 6 4 5 1', mel: "5' - 3' . 1' . 5 . | 6 . 1' . 4' - . . | 5' - 2' . 7 . 5 . | 3' - - - 1' . . . | 6' - 3' . 1' . 6 . | 4' . 1' . 6 - . . | 7 . 2' . 5' - 4' . | 3' - 2' . 1' . . ." },
+  B: { ch: '4 3 2 5', mel: "6 . 1' . 4' - 1' . | 7 . 5 . 3' - 7 . | 6 . 4 . 2' - 6 . | 7 - - - 2' - - ." } };
 const SONG_DEFS = {
+  // ⚓ SUNNY HARBOR: a steel-drum breeze off the bay
+  harbor: { bpm: 112, base: 62, style: 'calypso', kc: 2, swing: 0.1, inst: { lead: 'steel', harm: 'flute', pad: 'organ', padVol: 0.6, bass: 'sub', arp: 'pluck', arpLen: 1, leadVol: 1.05 }, sec: HARBOR_SEC },
+  harbornight: { bpm: 80, base: 62, style: 'lull', calm: 1, kc: 1, inst: { lead: 'flute', harm: 'glass', pad: 'saw', padVol: 0.7, bass: 'sub', bassVol: 0.7, arp: 'bell', arpOct: 1, arpLen: 4, arpVol: 0.6, leadVol: 0.85 }, sec: HARBOR_SEC },
+  // 🟣 GLOOP LAND: "everything is squishy, bouncy, and purple"
+  gloop: { bpm: 124, base: 57, style: 'bounce', kc: 2, swing: 0.24, inst: { lead: 'blub', harm: 'blub', pad: 'choir', padVol: 0.6, bass: 'sub', bassVol: 1.15, arp: 'pluck', arpOct: 1, arpLen: 0.9, arpVol: 0.7 }, sec: GLOOP_SEC },
+  gloopnight: { bpm: 78, base: 57, style: 'lull', calm: 1, kc: 1, swing: 0.2, inst: { lead: 'blub', harm: 'glass', pad: 'choir', padVol: 0.7, bass: 'sub', bassVol: 0.8, arp: 'bell', arpOct: 1, arpLen: 4, arpVol: 0.5, leadVol: 0.7 }, sec: GLOOP_SEC },
+  // ❄️ SNOW TOWN: crystal bells and a trotting sleigh
+  snow: { bpm: 132, base: 60, style: 'sleigh', kc: 2, inst: { lead: 'bell', harm: 'glass', pad: 'saw', padVol: 0.7, bass: 'sub', arp: 'pluck', arpLen: 1.1, arpVol: 0.8, leadVol: 1.1 }, sec: SNOW_SEC },
+  snownight: { bpm: 76, base: 60, style: 'lull', calm: 1, kc: 1, inst: { lead: 'glass', harm: 'bell', pad: 'choir', padVol: 0.8, bass: 'sub', bassVol: 0.6, arp: 'bell', arpOct: 1, arpLen: 5, arpVol: 0.5, leadVol: 0.8 }, sec: SNOW_SEC },
+  // 😴 SLEEP MODE: the city's own theme as a music-box lullaby (ten to six, in the old city)
+  lullaby: { bpm: 60, base: 60, style: 'lull', calm: 1, kc: 1, form: ['I', 'V', 'C', 'B', 'V'], inst: { lead: 'bell', harm: 'glass', pad: 'saw', padVol: 0.45, bass: 'sub', bassVol: 0.55, arp: 'bell', arpOct: 1, arpLen: 5, arpVol: 0.4, leadVol: 0.75 }, sec: CITY_SEC },
   // 🏙️ ROBO CITY: the happy, bouncy theme for walking around town (C major pop)
   city: { bpm: 120, base: 60, style: 'pop', kc: 2, inst: { lead: 'square', harm: 'glass', pad: 'saw', padVol: 0.8, bass: 'saw', bassVol: 0.9, arp: 'pluck', leadVol: 0.85 }, sec: CITY_SEC },
   // 🌙 THE SAME THEME AT NIGHT: slow, soft music-box bells (the lamps are on, the city is sleepy)
@@ -647,7 +695,8 @@ const SONG_DEFS = {
       C: { ch: '4 5 1 1', mel: "4' - 1' - 6 - 1' . | 5' - 2' - 7 - 2' . | 3' - 1' - 5 - 1' . | 1' - - - . . . ." },
       B: { ch: '6 4 2 5', mel: "6 . 1' . 3' . . . | 4 . 6 . 1' . . . | 2 . 4 . 6 . . . | 5 - - - 7 - . ." } } },
 };
-const SONG_INFO = { city: ['🏙️', 'Robo City'], night: ['🌙', 'Robo City at Night'], balloon: ['🎈', 'Balloon Ride'], grocery: ['🛒', 'Shopping Cart Shuffle'],
+const SONG_INFO = { harbor: ['⚓', 'Sunny Harbor Sway'], harbornight: ['🌙', 'Harbor Lights'], gloop: ['🟣', 'Squishy Bouncy Purple'], gloopnight: ['🌙', 'Sleepy Gloop'], snow: ['❄️', 'Sleigh Bell Trot'], snownight: ['🌙', 'Snow Town Hush'], lullaby: ['😴', 'Sleep Mode Lullaby'],
+   city: ['🏙️', 'Robo City'], night: ['🌙', 'Robo City at Night'], balloon: ['🎈', 'Balloon Ride'], grocery: ['🛒', 'Shopping Cart Shuffle'],
   pets: ['🐾', 'Puppy Waltz'], post: ['📬', 'Special Delivery'], icecream: ['🍦', 'Sprinkle Twinkle'], pizza: ['🍕', 'Pizza Tarantella'], library: ['📚', 'Quiet Pages'],
   toys: ['🧸', 'Toy Box Bounce'], barber: ['💈', 'Snip Snip Groove'], fire: ['🚒', 'Brave Little Bell'], home: ['🏠', 'Home Sweet Home'], bakery: ['🧁', 'Cupcake Calypso'],
   garage: ['🔧', 'Garage Jam'], furniture: ['🛋️', 'Comfy Couch'], hall: ['🏛️', 'City Hall March'], museum: ['🖼️', 'Museum Wonder'] };
@@ -1907,6 +1956,7 @@ function buildCity() {
   harborBuild();   // 🌴 Sunny Harbor Bay, in pieces that show by distance (r11, r12)
   gloopBuild();   // 🟣 the line west and Gloop Land (r15)
   ncBuild();   // 🌙 sleep mode and the night crew (r18)
+  seBuild();   // ⭐ Duke Googool and the Star Engines (r21)
   W.spawn = [48, 40.5, 0];
   bakeStatic(); compactCity();
   addG(new THREE.Points(new THREE.BufferGeometry().setFromPoints(lamps.map(([x, z]) => new THREE.Vector3(x, 3.95, z))), haloM));   // every lamp's halo in one draw
@@ -2755,7 +2805,7 @@ function loadScene(id, at, preview) {
   if (kit && id === 'city' && W.kittenT) { const k = W.kittenT; PL.kitten = k; k.follow = true; k.talk = false; k.x = PL.x + 1; k.z = PL.z + 1; }
   if (id === 'pets' && kit) { PL.kitten = null; doneTask('kitten'); openDlg([{ who: 'pink', text: 'BUTTON! You found Button! Thank you SO much, Robo! Here, this is for you!' }]); }
 }
-function sceneSong() { const id = W.id; if (id === 'city') return PL && (PL.riding === 'balloon' || PL.riding === 'chute' || PL.riding === 'rocket') ? 'balloon' : isNight() ? 'night' : 'city'; if (id === 'station') return 'balloon'; return SONGS[id] ? id : 'city'; }
+function sceneSong() { const id = W.id; if (id === 'city') return PL && (PL.riding === 'balloon' || PL.riding === 'chute' || PL.riding === 'rocket' || PL.riding === 'heli') ? 'balloon' : sndSong() || (isNight() ? 'night' : 'city'); if (id === 'station') return 'balloon'; return SONGS[id] ? id : sndSong() || 'city'; }
 function makePetFollower() {
   if (petO && petO.m) scene.remove(petO.m); petO = null;
   if (!S.pet) return;
@@ -3597,6 +3647,7 @@ function stepWorld(dt) {
     S.time = (S.time + dt / DAY_SECS) % 1; if (frameN % 30 === 0) updateLights();
     stepTraffic(dt); fountainFx(dt);
     ncStep(dt);   // 🌙 sleep mode and the night crew (r18)
+    seStep(dt);   // ⭐ the Star Engines (r21)
     if (W.ducks) W.ducks.forEach((d, i) => { const a = W.t * 0.4 - i * 0.35; d.position.set(-25 + Math.cos(a) * 1.8, 0.12, -25 + Math.sin(a) * 1.8); d.rotation.y = -a; });
     if (W.swings) W.swings.forEach((s, i) => s.rotation.x = Math.sin(W.t * 2 + i * 2) * 0.4);
     if (W.ferris) { W.ferris.g.rotation.z = (W.ferris.spin || 0) + (cine ? 0 : W.t * 0.12); const a0 = W.ferris.g.rotation.z; W.ferris.gond.forEach((g, i) => { const a = i / 8 * 6.283; g.position.set(Math.sin(a) * 9, Math.cos(a) * 9, 0); g.rotation.z = -a0; }); }
@@ -3626,8 +3677,8 @@ function stepWorld(dt) {
     const dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz) + (p.riding ? 1e3 : 0);   // nothing on the ground is touched from a ride
     if (t.pick && d < (t.r || 1.6) && (!t.y3 || Math.abs(p.y + 0.6 - t.y) < 1.6) && !p.driving) { pickUp(t); continue; }
     if (t.spin) { t.spin.rotation.y = W.t * 2; t.mesh.position.y = t.y + Math.sin(W.t * 2 + t.x) * 0.2; }
-    if (t.type === 'door' && !p.driving && !p.boating && d < 1.0 && (p.vx * -t.out[0] + 0) !== null) { const nx = (t.out[0] - t.x), nz = (t.out[1] - t.z), n = Math.hypot(nx, nz) || 1; if ((p.vx * -nx + p.vz * -nz) / n > 2.5) { enterShop(t.shop); return; } }
-    if (t.type === 'exit' && !fading && p.z > t.z - 0.1 && Math.abs(dx) < 1.4 && p.vz > 2) { exitShop(); return; }
+    if (t.type === 'door' && !(t.shop === 'home' && firstOn()) && !p.driving && !p.boating && d < 1.0 && (p.vx * -t.out[0] + 0) !== null) { const nx = (t.out[0] - t.x), nz = (t.out[1] - t.z), n = Math.hypot(nx, nz) || 1; if ((p.vx * -nx + p.vz * -nz) / n > 2.5) { enterShop(t.shop); return; } }
+    if (t.type === 'exit' && !fading && p.z > t.z - 0.1 && p.vz > 2) { exitShop(); return; }
     if (t.type === 'mailbox') { const glow = jobHas('box:' + t.house) && !jobHas('bag') && !jobHas('pick'); if (glow) mailGlowM.emissiveIntensity = 0.8 + Math.sin(W.t * 6) * 0.3; t.model.children[0].material = glow ? mailGlowM : C(0x1e88e5); }
     if (t.hop > 0) { t.hop--; t.mesh.position.y = t.y + Math.abs(Math.sin(t.hop * 0.3)) * 0.4; }
     if (t.spinT > 0) { t.spinT -= dt; if (t.model) t.model.rotation.y += dt * 8; }
@@ -3798,7 +3849,6 @@ function stepCar(inp, busy) {   // 🚗 up/down = go/back, left/right = steer, J
   (u.wheels || []).forEach((w, i) => { w.rotation.x += p.sp * DT * 2.5; if (i < 2) w.rotation.y = -d.steer * 0.5; });
   // tyre dust: when it sets off, and while it slides
   if (p.ground && frameN % 2 === 0 && (Math.abs(vs) > 1.8 || (iy > 0 && vf > 0.4 && vf < 5) || (brake && Math.abs(vf) > 4))) carDust(p, 1);
-  if (Math.abs(vs) > 2.5 && p.ground && frameN % 8 === 0) { noise(0, 0.14, 0.018, 1400, 'bandpass'); note(900 + Math.abs(vs) * 40, 0, 0.12, 'sawtooth', 0.012, 700); }
   if (Math.abs(vs) > 2.2 && p.ground && frameN % 2 === 0) skidMark(p);
   if (boosting) for (let i = 0; i < 3; i++) puff(PA, { x: p.x - sx * 2, y: p.y + 0.5, z: p.z - sz * 2, vx: -sx * 4 + rnd(1), vy: rnd(0.5), vz: -sz * 4 + rnd(1), life: 0.3, s0: 0.5, c0: [1, 0.7, 0.2], c1: [1, 0.2, 0] });
   if (frameN % 6 === 0) { p.trail.push([p.x, p.y, p.z]); if (p.trail.length > 60) p.trail.shift(); }
@@ -4194,7 +4244,7 @@ function stepFly(busy) {   // JUMP = the burner. Up/down = drift on/back, left/r
   f.pxV += ((wantX - f.px) * 7 - f.pxV * 2.2) * DT; f.px += f.pxV * DT; f.pzV += ((wantZ - f.pz) * 7 - f.pzV * 2.2) * DT; f.pz += f.pzV * DT;
   const bob = Math.sin(W.t * 1.3) * 0.06 * Math.min(1, f.alt);
   B.x = p.x; B.z = p.z; B.y = p.y; B.m.position.set(p.x, p.y + bob, p.z); B.m.rotation.set(f.px, p.face, f.pz + Math.sin(W.t * 0.9) * 0.012); B.burn = f.burn;
-  if (up) { roboMesh.userData.castT = 0.12; if (frameN % 14 === 0) noise(0, 0.3, 0.045, 700); if (frameN % 3 === 0) puff(PA, { x: p.x + rnd(0.2), y: p.y + 4.6, z: p.z + rnd(0.2), vx: f.vx, vy: f.vy + 4, vz: f.vz, life: 0.35, s0: 0.7, s1: 0.2, c0: [1, 0.75, 0.25], c1: [1, 0.3, 0.05] }); }
+  if (up) { roboMesh.userData.castT = 0.12; if (frameN % 3 === 0) puff(PA, { x: p.x + rnd(0.2), y: p.y + 4.6, z: p.z + rnd(0.2), vx: f.vx, vy: f.vy + 4, vz: f.vz, life: 0.35, s0: 0.7, s1: 0.2, c0: [1, 0.75, 0.25], c1: [1, 0.3, 0.05] }); }
   if (f.dropT > 0) f.dropT -= DT;
   if (f.best > 30 && !f.wow) { f.wow = 1; dustySay('WHEEE! I can see the WHOLE city! There\'s the lake! And the mountains!', 5); }
 }
@@ -4447,7 +4497,7 @@ function stepTrain(dt) {
   placeTrain();
   // anything standing on the track gets a friendly push out of the way
   for (const s of [1, -1]) if (T.v * s > 0.5) eachCar((c, x, cz) => { if (Math.abs(cz - z) < 2.6 && nearTrain(x)[0] < 1.2 && c.lent === 'parked') { c.z = z + (cz < z ? -3 : 3); c.t.z = c.z; poseCar(c, c.x, c.y, c.z, c.face, 1); if (LENT_KEEP[c.id]) LENT_KEEP[c.id].z = c.z; sfx.horn[0](); } else if (c === W.carT && Math.abs(cz - z) < 2.6 && nearTrain(x)[0] < 1.2) { c.z = S.car.z = z + (cz < z ? -3 : 3); c.mesh.position.z = c.z; sfx.horn[0](); } });
-  if (far < 110 && dt > 0 && (T.puffT -= dt * (0.6 + Math.abs(T.v) * 0.16)) <= 0) { T.puffT = 0.16; const b = drive ? Math.max(0, p.fl.thr) : 0.3; puff(PN, { x: railWrap(T.x + 1.4 * T.dir), y: 3.5, z, vx: T.v * 0.25 + rnd(0.3), vy: 2.2 + Math.random() + b * 1.5, vz: rnd(0.4), drag: 0.9, life: 1.8, s0: 0.45, s1: 1.8 + b, c0: [0.97, 0.97, 1], c1: [0.8, 0.82, 0.86], a0: 0.6 }); if (drive && Math.abs(T.v) > 0.5 && frameN % 2) noise(0, 0.09, 0.03, 900, 'bandpass'); }
+  if (far < 110 && dt > 0 && (T.puffT -= dt * (0.6 + Math.abs(T.v) * 0.16)) <= 0) { T.puffT = 0.16; const b = drive ? Math.max(0, p.fl.thr) : 0.3; puff(PN, { x: railWrap(T.x + 1.4 * T.dir), y: 3.5, z, vx: T.v * 0.25 + rnd(0.3), vy: 2.2 + Math.random() + b * 1.5, vz: rnd(0.4), drag: 0.9, life: 1.8, s0: 0.45, s1: 1.8 + b, c0: [0.97, 0.97, 1], c1: [0.8, 0.82, 0.86], a0: 0.6 }); }
 }
 const railSnowWait = (p, T) => p.x < -196 && p.x > -316 && T.x > RAIL.snow - 26 && T.x < RAIL.snow + 26;   // standing at Snow Town while Robo is in Snow Town: it waits for him too
 function boardTrain() {
@@ -4524,7 +4574,6 @@ function stepTruck(dt) {
   const s = Math.sin(PL.face), f = Math.cos(PL.face), x = PL.x + s * 2.2, z = PL.z + f * 2.2, y = PL.y + 3.5, V = 13;
   for (let i = 0; i < 4; i++) { const j = 1 + rnd(0.05); puff(PN, { x: x + rnd(0.1), y: y + rnd(0.1), z: z + rnd(0.1), vx: PL.vx + s * V * j + rnd(0.4), vy: 8 * j + rnd(0.3), vz: PL.vz + f * V * j + rnd(0.4), grav: 14, life: 1.5, s0: 0.4, s1: 1.5, c0: [0.8, 0.94, 1], c1: [0.6, 0.85, 1], a0: 0.75 }); }   // the body of the jet, then the drops round it
   for (let i = 0; i < 7; i++) { const j = 1 + rnd(0.1); puff(PW, { x: x + rnd(0.1), y: y + rnd(0.1), z: z + rnd(0.1), vx: PL.vx + s * V * j + rnd(0.7), vy: 8 * j + rnd(1), vz: PL.vz + f * V * j + rnd(0.7), grav: 14, life: 1.5, s0: 0.3, s1: 0.4, c0: [0.62, 0.86, 1], floor: 0.05 }); }
-  if (frameN % 10 === 0) noise(0, 0.25, 0.04, 2400, 'bandpass');
   { const J = c.jet, n = 26, ph = (W.t * 2.2) % 1, k = Math.min(1, c.runT / 1.3 + 0.08); let m = 0; for (let i = 0; i < n; i++) { const t = (i + ph) / n * 1.5; if (t > 1.5 * k) break; const wy = y + 8 * t - 7 * t * t, wx = x + (PL.vx + s * V) * t, wz = z + (PL.vz + f * V) * t; if (wy < terrainH(wx, wz)) break; const r = 0.24 + t * 0.26 + Math.sin(i * 2.4 + W.t * 9) * 0.05; J.setMatrixAt(m++, _cm.compose(_cv.set(wx + Math.sin(i * 1.7) * 0.06 * t, wy, wz + Math.cos(i * 2.3) * 0.06 * t), _cq, _cs.set(r, r, r))); } J.count = m; J.instanceMatrix.needsUpdate = true; }   // the jet itself: a string of fat drops along the very arc the spray flies
   const lx = PL.x + s * 19.5 + PL.vx, lz = PL.z + f * 19.5 + PL.vz; if (frameN % 2 === 0) { const a = Math.random() * 6.283; puff(PW, { x: lx, y: terrainH(lx, lz) + 0.1, z: lz, vx: Math.sin(a) * 2.5, vy: 2.5 + Math.random() * 2, vz: Math.cos(a) * 2.5, grav: 12, life: 0.6, s0: 0.2, c0: [0.75, 0.92, 1] }); } if (there) drillSpray(lx, lz); if (frameN % 4 === 0) puff(PN, { x: lx + rnd(1), y: terrainH(lx, lz) + 0.3, z: lz + rnd(1), vx: rnd(1.5), vy: 1.5, vz: rnd(1.5), drag: 1, life: 0.9, s0: 0.5, s1: 1.8, c0: [0.85, 0.95, 1], a0: 0.45 });
   for (const t of W.beds || []) if (!S.flags['wet' + t.bed]) for (let q = 6; q <= 19; q += 2) if (Math.hypot(PL.x + s * q - t.x, PL.z + f * q - t.z) < 2.2) { bedSprayed(t); break; }
@@ -4592,8 +4641,8 @@ function stepBoat(inp, busy) {
   if (v > 1.5) for (const sd of [-1, 1]) {   // the bow wave curls off both sides; behind, two lines of foam open into a wake
     if (v > 3 && frameN % 2 === 0) puff(PW, pw(1.25, sd * 0.75, { y: 0.05, vx: vx * 0.55 + c * sd * (1.2 + v * 0.22), vy: 0.8 + v * 0.22 + Math.random() * 0.6, vz: vz * 0.55 - s * sd * (1.2 + v * 0.22), grav: 9, life: 0.6, s0: 0.17, s1: 0.1, c0: [0.85, 0.96, 1] }));
     if (frameN % (v > 12 ? 1 : 3) === 0) puff(PN, pw(-1.5 - (v > 12 ? Math.random() * 1.5 : 0), sd * (0.8 + (v > 12 ? Math.random() * 0.5 : 0)), { y: 0.02, vx: c * sd * 0.9, vy: 0, vz: -s * sd * 0.9, drag: 0.4, life: 2.2, s0: 0.45, s1: 1.25, c0: [1, 1, 1], c1: [0.75, 0.92, 1], a0: 0.4 * Math.min(1, v / 6) })); }
-  if (bt.fast && v > 9) { for (let i = 0; i < 2; i++) puff(PW, pw(-2.3, rnd(0.5), { y: 0.25, vx: -s * v * 0.22 + rnd(1.2), vy: 2.5 + v * 0.26 + Math.random() * 2, vz: -c * v * 0.22 + rnd(1.2), grav: 12, life: 0.85, s0: 0.24, s1: 0.1, c0: [0.9, 0.97, 1] })); if (frameN % 6 === 0) note(50 + v * 3.5, 0, 0.12, 'sawtooth', 0.02); }   // 🚤 the speedboat's rooster tail and its engine
-  if (iy && frameN % 3 === 0) puff(PW, pw(-1.7, rnd(0.5), { y: 0.2, vx: -s * 2 + rnd(1), vy: 2.4, vz: -c * 2 + rnd(1), grav: 9, life: 0.6, s0: 0.15, c0: [0.8, 0.93, 1] })); if (v > 3 && frameN % 26 === 0) noise(0, 0.4, 0.018, 1200, 'bandpass');
+  if (bt.fast && v > 9) { for (let i = 0; i < 2; i++) puff(PW, pw(-2.3, rnd(0.5), { y: 0.25, vx: -s * v * 0.22 + rnd(1.2), vy: 2.5 + v * 0.26 + Math.random() * 2, vz: -c * v * 0.22 + rnd(1.2), grav: 12, life: 0.85, s0: 0.24, s1: 0.1, c0: [0.9, 0.97, 1] })); }   // 🚤 the speedboat's rooster tail
+  if (iy && frameN % 3 === 0) puff(PW, pw(-1.7, rnd(0.5), { y: 0.2, vx: -s * 2 + rnd(1), vy: 2.4, vz: -c * 2 + rnd(1), grav: 9, life: 0.6, s0: 0.15, c0: [0.8, 0.93, 1] }));
 }
 // ======================= THE ROCKET BY HAND: Robo stands on its back and swoops over the city =======================
 // Fast where the balloon is slow. It never stops and never needs landing: left/right = bank, up/down = faster/slower, JUMP = climb, ACTION = barrel roll,
@@ -4633,7 +4682,7 @@ function stepRocket(busy) {
   for (let i = 0; i < 3; i++) puff(PA, { x: _rt.x + rnd(0.3), y: _rt.y + rnd(0.3), z: _rt.z + rnd(0.3), vx: s * hv - _rd.x * 16 + rnd(1), vy: -_rd.y * 16 + rnd(1), vz: c * hv - _rd.z * 16 + rnd(1), life: 0.32, s0: 1.2 + (iy > 0 ? 0.5 : 0), s1: 0.4, c0: [1, 0.95, 0.7], c1: [1, 0.35, 0.05] });
   puff(PN, { x: _rt.x - _rd.x * 2, y: _rt.y - _rd.y * 2, z: _rt.z - _rd.z * 2, vx: rnd(0.5), vy: rnd(0.4), vz: rnd(0.5), life: 3.2, s0: 0.9, s1: 3.2, c0: [1, 1, 1], c1: [0.86, 0.9, 0.96], a0: 0.55 });
   fxLight.position.copy(_rt); fxLight.color.setHex(0xff9800); fxLight.intensity = 1.8; fxLight.distance = 20;
-  if (frameN % 20 === 0) noise(0, 0.45, 0.028 + (iy > 0 ? 0.014 : 0), 380); if (iy > 0 && !f.fast) sfx.turbo(); f.fast = iy > 0;
+  if (iy > 0 && !f.fast) sfx.turbo(); f.fast = iy > 0;
 }
 function rollRocket() { const f = PL.fl; if (f.spin > 0 || f.t < 1) return; f.spin = 1; f.spinD = f.turn < -0.1 ? -1 : 1; sfx.whoosh(); sfx.sparkle(); showMsg('BARREL ROLL! 🌟', 0.9); }
 function leaveRocket() {   // Robo jumps, the rocket goes home by itself
@@ -5128,7 +5177,6 @@ function stepBoots(dt, foot) {
     else if (B.on) { p.vy = Math.min(BOOT.up, p.vy + (BOOT.up - p.vy) * Math.min(1, dt * 7) + GRAV * dt * 0.9); B.fuel -= dt / BOOT.secs; B.peak = Math.max(B.peak, p.y);
       const s = Math.sin(p.face), c = Math.cos(p.face); for (const side of [-1, 1]) puff(PA, { x: p.x + c * side * 0.17 + rnd(0.04), y: p.y - 0.05, z: p.z - s * side * 0.17 + rnd(0.04), vx: p.vx * 0.4 + rnd(0.6), vy: -7 - Math.random() * 3, vz: p.vz * 0.4 + rnd(0.6), life: 0.28, s0: 0.42, s1: 0.08, c0: [0.75, 0.98, 1], c1: [0.2, 0.6, 1] });
       if (frameN % 3 === 0) puff(PN, { x: p.x + rnd(0.2), y: p.y - 0.6, z: p.z + rnd(0.2), vy: -2.5, vx: rnd(0.8), vz: rnd(0.8), drag: 1.5, life: 0.7, s0: 0.25, s1: 0.8, c0: [1, 1, 1], a0: 0.3 });
-      if (frameN % 7 === 0) { note(96 + B.fuel * 30, 0, 0.16, 'sawtooth', 0.03, 104 + B.fuel * 30); noise(0, 0.14, 0.025, 700, 'bandpass'); }
       if (B.fuel <= 0) { B.fuel = 0; B.on = false; B.out = true; showMsg('Pfft! 💨 Down we go!', 1); note(300, 0, 0.3, 'sawtooth', 0.04, 90); } }
     else if (B.out && j && p.vy < -7) p.vy += (-7 - p.vy) * Math.min(1, dt * 6);   // an empty tank still lets him down softly while JUMP is held
   }
@@ -5276,7 +5324,6 @@ function stepHeli(busy) {
   H.x = p.x; H.y = p.y; H.z = p.z; H.face = p.face; H.m.position.set(p.x, p.y + 0.04 + bob, p.z); H.m.rotation.set(f.px, p.face, f.pz);
   // rotor wash: the grass (or the water) below is blown outward in a ring
   if (f.alt < 11 && frameN % 2 === 0) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 1.5, w = F2.wet; puff(w ? PW : PN, { x: p.x + Math.sin(a) * r, y: F2.h + 0.15, z: p.z + Math.cos(a) * r, vx: Math.sin(a) * 6, vy: w ? 2 : 0.5, vz: Math.cos(a) * 6, grav: w ? 9 : 0, drag: 2, life: 0.7, s0: w ? 0.14 : 0.35, s1: w ? 0.1 : 1.3, c0: w ? [0.75, 0.92, 1] : F2.h > 2 ? [0.9, 0.9, 0.9] : [0.72, 0.9, 0.55], a0: 0.4 }); }
-  if (frameN % 5 === 0) { note(62 + f.vy * 2, 0, 0.07, 'square', 0.022, 48); noise(0, 0.06, 0.018 + (up ? 0.01 : 0), 240); }
   if (f.best > 25 && !f.wow) { f.wow = 1; dustySay('WHEEE! Whirly whirly! I can see our house from here!', 5); }
 }
 function leaveHeli() {   // TALK: step out beside it, or jump (the Whirly Duster flies itself down)
@@ -5887,7 +5934,7 @@ function ncLights() {   // after updateLights: sleep mode turns the windows off 
 function ncSetSleep(z) {
   ncSleep = z; lastLightKey = ''; updateLights(true); hudKey = '';
   for (const b of W.birds || []) b.m.visible = !z;
-  try { if (musicBus && actx) musicBus.gain.setTargetAtTime(MUSIC_VOL * (z ? 0.45 : 1), actx.currentTime, 1.2); } catch (_) {}   // the music thins while the city sleeps (needs a human: nobody has heard it)
+  sndCue(z);   // the one second in which you hear the city go to sleep (r22-sound also turns the music and the machines down while ncSleep)
   if (mode !== 'play') return;
   if (z) { sfx.zzz(); if (!ncOn()) { showMsg('🌙 Ten o\'clock! SLEEP MODE! Zzz', 3); if (!S.flags.ncDone && Math.abs(PL.x) < 140) ncTip('🤫 Psst... Sparks knows a SECRET about the night.', 6); } }
   else { sfx.morning(); showMsg('🌅 Six o\'clock! Good morning, Robo City!', 3); for (const w of W.walkers || []) { const A = castAnim(w.m); A.wave = 1.4; } for (const c of W.cars || []) c.ncP = c.ncP || 0; }
@@ -6266,7 +6313,6 @@ function stepSnow(dt) {
     M.x = p.x; M.z = p.z; p.vx = p.vz = 0; p.face = M.face; p.sp = sp; p.sit = true;
     const air = snHop(M, p, dt, sp); if (air > 0.33) { S.snJumps = (S.snJumps || 0) + 1; S.snBestAir = Math.max(S.snBestAir || 0, +air.toFixed(2)); showMsg('❄️ BIG AIR! ' + air.toFixed(1) + ' s', 1.4); sfx.land(); snSplat(p.x, p.y + 0.2, p.z, 16); doneTask('snRide'); }
     if (sp > 3 && p.ground && frameN % 2 === 0) puff(PN, { x: p.x - fs * 1.1 + rnd(0.3), y: p.y + 0.15, z: p.z - fc * 1.1 + rnd(0.3), vx: -M.vx * 0.15 + rnd(1.2), vy: 1.2 + Math.random() * 1.6, vz: -M.vz * 0.15 + rnd(1.2), grav: 4, drag: 1.2, life: 0.7, s0: 0.3, s1: 1.0, c0: [1, 1, 1], a0: 0.75 });
-    if (frameN % 5 === 0 && sp > 1) noise(0, 0.1, 0.018, 180 + sp * 30, 'bandpass');
     snMoPose(dt);
   } else if (M.t && Math.hypot(p.x - M.x, p.z - M.z) > 130) { M.x = SN.home[0]; M.z = SN.home[1]; M.face = 3.14; snMoPose(0); }   // left far away: it comes home to the shop
   if (!inLand) { SN.ice = null; return; }
@@ -6333,6 +6379,479 @@ function westMini(o) {
   if (PL.riding !== 'train' && W.train) { const [a, b] = P(W.train.x, z); if (a > 0 && a < 150) { g.font = '13px sans-serif'; g.fillText('🚂', a, b); } }
   g.save(); g.translate(75, 75); g.rotate(-PL.face + Math.PI); g.fillStyle = '#40c4ff'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(-5, 5); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
+// ======================= ⭐ DUKE GOOGOOL AND THE STAR ENGINES: the thread through all four lands (bet E, D22) =======================
+// The STAR MACHINE stands by Robo's house with six empty places. TALK to it and the hunt is on (never forced): six STAR ENGINES,
+// each won by playing with what stands there already: the star pad and a goo bubble in the city, the snowmobile in Snow Town,
+// the runaway GOOGOOLATOR 3000 (the GIANT GOO MECH) and the magic words in Gloop Land, a boat in Sunny Harbor Bay. Any order.
+// The compass (seGoal, asked by getObjective) always says where next and HOW to get there. With all six home: King Gloop's burp.
+// buildCity calls seBuild(); stepWorld calls seStep(dt). No vehicle or door depends on the story. Every name here starts se / SE.
+// Save (all under S.flags): seOn (0 = not started, 1 = hunting, 2 = finished), seGot (bits: engines won), seBub (bounces on the bubble).
+CREW.seMech = { name: 'Googoolator 3000', icon: '🤖' };
+const SE_HUB = [49.6, 34.2], SE_MECH = [-433, 54.5, 15], SE_KING = [46.6, 36.4], SE_DUKE = [45.4, 33.2];
+const SE_ENG = [
+  { id: 'pad', zone: 'city', at: () => TOY_PADS[0], y: 5.2, label: '⭐ Bounce up to the Star Engine!', hint: 'A STAR ENGINE, up in the air! Jump on the big ⭐ star pad. BOING!' },
+  { id: 'bubble', zone: 'city', at: () => [38, 56], y: 1.5, label: '🫧 The goo bubble', hint: 'A STAR ENGINE is stuck in a goo bubble! Jump on it 3 times. BOING!' },
+  { id: 'ice', zone: 'snow', at: () => [-206.8, 40], y: 1.3, label: '🧊 The frozen Star Engine', hint: 'It is stuck in the ice! Hop on the snowmobile and drive into it. CRASH!' },
+  { id: 'mech', zone: 'gloop', at: () => [SE.m.x, SE.m.z], y: 0, label: '🤖 Catch the Googoolator 3000!', hint: 'The GIANT GOO MECH has two STAR ENGINES! Run into its legs 3 times. BONK!' },
+  { id: 'please', zone: 'gloop', at: () => [SE.m.x, SE.m.z], y: 0, label: '🤖 Say the magic words', hint: 'The Googoolator will not let go! Go to it and press TALK. What are the magic words?' },
+  { id: 'buoy', zone: 'harbor', at: () => SE.buoy, y: 1.1, label: '⛵ The floating Star Engine', hint: 'A STAR ENGINE is bobbing in the bay! Sail a boat right into it. SPLASH!' },
+];
+const SE = { t: 0, said: 0, m: { x: SE_MECH[0], z: SE_MECH[1], a: 0, ry: 1.57, dir: 1, hits: 0, cd: 0, fall: -1, ph: 0, hello: 0 }, buoy: [300, 30], fin: null, bt: -1, shown: -1, win: 0 };
+const seHas = i => ((S.flags.seGot || 0) >> i & 1) === 1, seCount = () => SE_ENG.filter((e, i) => seHas(i)).length;
+const seZone = x => x > 156 ? 'harbor' : x < -312 ? 'gloop' : x < -198 ? 'snow' : 'city';
+const SE_NAME = { city: 'Robo City', snow: 'Snow Town', gloop: 'Gloop Land', harbor: 'Sunny Harbor Bay' };
+const seT = t => touchUI ? t : t.replace(/ACTION/g, 'X').replace(/TALK/g, 'ENTER').replace(/JUMP/g, 'SPACE');
+let seStarG = null;
+function seStarGeo() {   // a fat five-point star (one shared shape)
+  if (seStarG) return seStarG; const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.45 : 1; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  seStarG = new THREE.ExtrudeGeometry(s, { depth: 0.36, bevelEnabled: false }); if (seStarG.index) seStarG = seStarG.toNonIndexed(); seStarG.translate(0, 0, -0.18); return seStarG;
+}
+function seMakeEngine(sc) {   // a STAR ENGINE: a gold star spinning inside a blue ring
+  const g = new THREE.Group(), st = new THREE.Mesh(seStarGeo(), CG(0xffd600, 0.85)); st.scale.setScalar(0.78); g.add(st); const r = part('tor', CG(0x40c4ff, 0.6), 0, 0, 0, 0.86, 0.86, 0.86, g); g.userData = { st, r }; g.scale.setScalar(sc || 1); return g;
+}
+function seMakeDuke() {   // Duke Googool, come to town for the party: tall top hat (canon)
+  const m = makeBlob(0x5e35b1, 2.1, { smile: true }), bk = C(0x1a1a2e), hat = new THREE.Group(); part('c', bk, 0, 0, 0, 0.78, 0.08, 0.78, hat); part('c', bk, 0, 0.78, 0, 0.5, 1.25, 0.5, hat); part('c', CG(0xe040fb, 0.5), 0, 0.2, 0, 0.53, 0.18, 0.53, hat); hat.position.set(0, 2.02, 0); m.add(hat); m.userData.hat = hat; return m;
+}
+function seMakeMech() {   // the GOOGOOLATOR 3000, the GIANT GOO MECH: 13 m of purple machine in a tall top hat
+  const g = new THREE.Group(), pu = C(0x7c4dff), dk = C(0x4527a0), bk = C(0x1a1a2e), ye = CG(0xffee58, 0.9), goo = CG(0x76ff03, 0.55), body = new THREE.Group(); body.position.y = 4.3; g.add(body);
+  const legs = [-1, 1].map(s => { const l = new THREE.Group(); l.position.set(s * 1.55, 4.5, 0); g.add(l); part('box', dk, 0, -1.9, 0, 1.15, 3.9, 1.15, l); part('s', pu, 0, -0.1, 0, 0.95, 0.95, 0.95, l); part('box', bk, 0, -4.1, 0.45, 1.9, 0.8, 2.9, l); part('box', ye, 0, -4.1, 1.95, 1.5, 0.3, 0.12, l); return l; });
+  part('s', pu, 0, 2.4, 0, 3.1, 2.9, 2.5, body); part('c', dk, 0, 0.3, 0, 2.2, 0.9, 2.2, body); part('box', bk, 0, 2.3, 2.3, 2.6, 1.1, 0.3, body);
+  for (let k = -1; k <= 1; k++) part('s', k ? CG(0xff4081, 0.8) : CG(0x40c4ff, 0.8), k * 0.8, 1.2, 2.25, 0.22, 0.22, 0.12, body);   // three big buttons
+  const lab = flatLabel('GOOGOOLATOR 3000', { w: 512, h: 96, size: 44, sx: 2.5, col: '#76ff03', noStroke: true }); lab.position.set(0, 2.3, 2.47); body.add(lab);
+  const head = new THREE.Group(); head.position.set(0, 5.4, 0.2); body.add(head); part('s', C(0x9575cd), 0, 0.6, 0, 1.55, 1.35, 1.45, head);
+  for (const s of [-1, 1]) { part('s', CG(0xffffff, 0.6), s * 0.6, 0.85, 1.2, 0.42, 0.46, 0.25, head); part('s', bk, s * 0.6, 0.85, 1.4, 0.2, 0.22, 0.1, head); part('box', bk, s * 0.6, 1.42, 1.25, 0.6, 0.12, 0.12, head).rotation.z = -s * 0.3; }
+  const mouth = part('box', bk, 0, 0.1, 1.33, 1.1, 0.3, 0.15, head); for (let k = -2; k <= 2; k++) part('box', CG(0xffffff, 0.5), k * 0.2, 0.1, 1.42, 0.12, 0.2, 0.06, head);
+  const hat = new THREE.Group(); hat.position.set(0, 1.85, 0); head.add(hat); part('c', bk, 0, 0, 0, 1.75, 0.18, 1.75, hat); part('c', bk, 0, 1.35, 0, 1.15, 2.6, 1.15, hat); part('c', CG(0xe040fb, 0.6), 0, 0.45, 0, 1.2, 0.4, 1.2, hat);
+  const arms = [-1, 1].map(s => { const a = new THREE.Group(); a.position.set(s * 3.3, 3.6, 0); body.add(a); part('s', dk, 0, 0, 0, 0.8, 0.8, 0.8, a); part('box', pu, 0, -1.7, 0, 0.85, 3.2, 0.85, a); part('s', bk, 0, -3.5, 0, 0.95, 0.8, 0.95, a); for (const k of [-1, 1]) part('box', bk, k * 0.55, -4.2, 0.2, 0.25, 0.9, 0.4, a); return a; });
+  const eng = arms.map(a => { const e = seMakeEngine(1.1); e.position.set(0, -4.3, 0.2); a.add(e); return e; });
+  const goos = [0, 1, 2].map(i => { const q = new THREE.Group(); body.add(q); const P = [[[-1.6, 3.6, 1.7, 1.1], [-2.2, 2.4, 1.5, 0.7], [-1.2, 1.7, 2.1, 0.5]], [[1.7, 1.5, 1.6, 1.2], [2.3, 2.9, 1.2, 0.8], [0.6, 4.2, 1.6, 0.6], [1.1, 0.4, 1.9, 0.5]], [[0, 6.6, 1.4, 1.0], [-0.9, 6.0, 1.5, 0.6], [0.5, 8.3, 0.9, 0.8], [0, 3.2, 2.5, 0.9], [-2.6, 4.4, 0.6, 0.7]]][i]; for (const [x, y, z, r] of P) { part('s', goo, x, y, z, r, r * 0.8, r * 0.7, q); part('s', goo, x + r * 0.3, y - r * 1.1, z + 0.1, r * 0.3, r * 0.75, r * 0.3, q); } q.visible = false; return q; });
+  g.userData = { body, legs, arms, head, hat, eng, goos, mouth }; compactModel(g); return g;
+}
+function seMerged(n, mx, sg0) {   // n stars in one geometry (one draw; drawRange shows the first k)
+  const sg = sg0 || seStarGeo(), per = sg.attributes.position.count, pos = new Float32Array(per * 3 * n), nor = new Float32Array(per * 3 * n), v = new THREE.Vector3(), m = new THREE.Matrix4(), nm = new THREE.Matrix3();
+  for (let i = 0; i < n; i++) { mx(i, m); nm.getNormalMatrix(m); for (let k = 0; k < per; k++) { v.fromBufferAttribute(sg.attributes.position, k).applyMatrix4(m); pos.set([v.x, v.y, v.z], (i * per + k) * 3); v.fromBufferAttribute(sg.attributes.normal, k).applyMatrix3(nm).normalize(); nor.set([v.x, v.y, v.z], (i * per + k) * 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.userData.per = per; return g;
+}
+// ---------- build (from buildCity, before the bake) ----------
+function seBuild() {
+  const [hx, hz] = SE_HUB, f = S.flags; SE.t = 0; SE.fin = null; SE.bt = -1; SE.shown = -1; SE.win = 0; SE.m.hits = 0; SE.m.cd = 0; SE.m.fall = -1; SE.m.hello = 0; SE.bubCd = 0; SE.lz = null;
+  // ⭐ the STAR MACHINE: a base, a pole, a wheel of six places (live: it turns), a big star on top
+  addS(part('c', C(0x5c6bc0), hx, 0.16, hz, 1.5, 0.32, 1.5)); addS(part('c', C(0xffd54f), hx, 0.34, hz, 1.15, 0.06, 1.15)); addS(part('c', C(0x90a4ae), hx, 1.5, hz, 0.16, 2.6, 0.16)); cylS(hx, hz, 0.3, 0, 2.8);
+  const wh = SE.wheel = addG(new THREE.Group()); wh.position.set(hx, 4.0, hz); part('tor', C(0x3949ab), 0, 0, 0, 1.3, 1.3, 2.2, wh);
+  const mg = seMerged(6, (i, m) => { const a = i / 6 * Math.PI * 2; m.compose(new THREE.Vector3(Math.sin(a) * 1.3, Math.cos(a) * 1.3, 0), new THREE.Quaternion(), new THREE.Vector3(0.44, 0.44, 0.9)); });
+  SE.full = new THREE.Mesh(mg, CG(0xffd600, 0.9)); SE.empty = new THREE.Mesh(mg.clone(), C(0xb0bec5)); wh.add(SE.full, SE.empty); SE.full.frustumCulled = SE.empty.frustumCulled = false;
+  SE.top = new THREE.Mesh(seStarGeo(), new THREE.MeshLambertMaterial({ color: 0x455a64, emissive: 0xffd600, emissiveIntensity: 0 })); SE.top.scale.setScalar(0.5); wh.add(SE.top);
+  SE.lab = null; SE.labKey = '';
+  { const F = [[46.6, 31.6], [43.2, 33.4], [40.4, 36.8], [38.6, 40.6], [37.6, 44.6], [35.4, 48.2], [33.4, 52], [30.4, 55], [27.6, 58.2], [24.2, 60.2]], dg = GEO.disc.toNonIndexed(), q = new THREE.Quaternion(), eu = new THREE.Euler();   /* big gooey footprints: the way to the Star Train */
+    const fg = seMerged(F.length, (i, m) => { const a = F[Math.min(F.length - 1, i + 1)], b = F[Math.max(0, i - 1)], side = i % 2 ? 0.7 : -0.7, ang = Math.atan2(a[0] - b[0], a[1] - b[1]); eu.set(-Math.PI / 2, ang, 0, 'YXZ'); q.setFromEuler(eu); m.compose(new THREE.Vector3(F[i][0] + Math.cos(ang) * side, 0.13, F[i][1] - Math.sin(ang) * side), q, new THREE.Vector3(0.62, 1.05, 1)); }, dg);
+    SE.feet = addG(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0x76ff03, transparent: true, opacity: 0.8, depthWrite: false }))); SE.feet.frustumCulled = false; }
+  SE.beam = addG(part('c', new THREE.MeshBasicMaterial({ color: 0xffe57f, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), hx, 64, hz, 0.55, 120, 0.55)); SE.beam.visible = false;
+  SE.hubT = thing('se', hx, hz, { talk: true, anyY: true, r: 4.2, what: '⭐ Look at the Star Machine', fn: seTalkHub });
+  // the engines out in the world
+  SE.buoy = [[236, 3], [226, 3], [216, 4], [212, 22], [224, 30], [300, 30], [236, 40], [250, 20], [270, 60]].find(([x, z]) => waterD(x, z) > 3.5) || [300, 30];
+  SE.eng = SE_ENG.map((e, i) => { if (e.id === 'mech' || e.id === 'please') return null; const a = e.at(), m = addG(seMakeEngine(e.id === 'pad' ? 0.95 : 0.85)); m.position.set(a[0], (e.id === 'buoy' ? 0 : terrainH(a[0], a[1])) + e.y, a[1]); m.userData.y0 = m.position.y; m.visible = false; return m; });
+  { const a = SE_ENG[1].at(); SE.bub = addG(part('s', new THREE.MeshLambertMaterial({ color: 0xea80fc, emissive: 0xaa00ff, emissiveIntensity: 0.45, transparent: true, opacity: 0.6, depthWrite: false }), a[0], 1.5, a[1], 1.7, 1.5, 1.7)); SE.bub.visible = false; SE.bubS = 0; SE.bubV = 0; }
+  { const a = SE_ENG[2].at(), y = terrainH(a[0], a[1]); SE.ice = addG(part('box', new THREE.MeshLambertMaterial({ color: 0xb3e5fc, emissive: 0x4fc3f7, emissiveIntensity: 0.25, transparent: true, opacity: 0.6, depthWrite: false }), a[0], y + 1.3, a[1], 2.5, 2.6, 2.5)); SE.ice.rotation.y = 0.4; SE.ice.visible = false; }
+  { const a = SE.buoy; SE.ring = addG(part('tor', C(0xff5252), a[0], 0.12, a[1], 1.1, 1.1, 2.2)); SE.ring.rotation.x = Math.PI / 2; SE.ring.visible = false; }
+  // 🤖 the GOOGOOLATOR 3000 in Gloop Land (drawn only out west)
+  SE.mech = addG(seMakeMech()); SE.mech.visible = false; if (typeof dressShadows === 'function') dressShadows(SE.mech);
+  SE.mechT = thing('se', SE_MECH[0], SE_MECH[1], { talk: true, r: 7, what: '🤖 Talk to the Googoolator 3000', fn: seTalkMech }); SE.mechT.gone = true;
+  SE.hatY = SE.mech.userData.hat.position.y;
+  // the party guests of the ending (made when it starts)
+  SE.king = null; SE.duke = null; SE.wave = null; SE.duke2 = null; SE.dukeHid = false;
+  // 🚂 the station board (D22): the city shows the world
+  { const z = PLACE.trainZ - 6.6, x = 14.5, txt = '🚂 STAR TRAIN STOPS\n🟣 Gloop Land ← ❄️ Snow Town ← Robo City\n⭐ You are here: ROBO CITY', o = { w: 1400, h: 300, size: 60, sx: 7.4, bg: 'rgba(26,35,126,1)', noStroke: true };
+    const b = addG(flatLabel(txt, o)); b.position.set(x, 3.5, z); const b2 = addG(flatLabel(txt, o)); b2.position.set(x, 3.5, z - 0.06); b2.rotation.y = Math.PI; for (const s of [-1, 1]) addS(part('c', C(0x8d6e63), x + s * 3.1, 1.35, z - 0.03, 0.1, 2.7, 0.1)); }
+  seShow();
+}
+function seShow() {   // put out what the story needs now (also after CONTINUE)
+  if (!SE.wheel) return; const f = S.flags, on = f.seOn === 1, n = f.seOn === 2 ? 6 : SE.fin ? SE.fin.n : on ? seCount() : 0, per = SE.full.geometry.userData.per;
+  SE.full.geometry.setDrawRange(0, n * per); SE.empty.geometry.setDrawRange(n * per, (6 - n) * per); SE.top.material.emissiveIntensity = f.seOn === 2 ? 1 : 0; SE.top.material.color.setHex(f.seOn === 2 ? 0xffd600 : 0x455a64); SE.beam.visible = f.seOn === 2; SE.feet.visible = f.seOn !== 2;
+  SE.eng.forEach((m, i) => { if (m) m.visible = on && !seHas(i); }); SE.bub.visible = on && !seHas(1); SE.ice.visible = on && !seHas(2); SE.ring.visible = on && !seHas(5);
+  const M = SE.m, U = SE.mech.userData, sat = seHas(3); U.eng[0].visible = !sat; U.eng[1].visible = !seHas(4); U.goos.forEach((q, i) => q.visible = seHas(4) ? false : sat || i < M.hits);
+  SE.mechT.gone = !(on && sat && !seHas(4)); if (sat && M.fall < 0) { M.fall = 9; M.ry = 0; M.sitRy = 0; M.slip = 0; M.x = SE_MECH[0]; M.z = SE_MECH[1]; }
+  SE.hubT.what = f.seOn === 2 ? '⭐ The Star Machine' : on && seCount() === 6 ? '⭐ Switch on the Star Machine!' : '⭐ Look at the Star Machine';
+  const key = f.seOn === 2 ? '⭐ STAR BLAST! ⭐' : on ? '⭐ ' + seCount() + ' / 6' : '⭐ STAR MACHINE ❓';
+  if (key !== SE.labKey) { if (SE.lab) { W.group.remove(SE.lab); SE.lab.material.map.dispose(); SE.lab.material.dispose(); } SE.labKey = key; SE.lab = addG(makeLabel(key, { w: 512, h: 96, size: 54, sx: 3.6, bg: 'rgba(26,35,126,.75)' })); SE.lab.position.set(SE_HUB[0], 5.9, SE_HUB[1]); }
+  hudKey = '';
+}
+// ---------- the compass (asked by getObjective, p14) ----------
+function seTravel(from, to) {   // how to get from one land to another, in words, and where to walk for it
+  const tz = PLACE.trainZ, T = W.train, onT = PL.riding === 'train', nm = SE_NAME[to];
+  if (from === 'harbor') { const b = PL.boating ? null : [W.boatT, W.hb && W.hb.speed].filter(q => q && !q.gone && q.x > 156).sort((a, c) => Math.hypot(a.x - PL.x, a.z - PL.z) - Math.hypot(c.x - PL.x, c.z - PL.z))[0]; const a = b ? [b.x, b.z] : [SEA.x0 - 20, SEA.chan];
+    return { x: a[0], z: a[1], label: '⛵ Sail west, back to Robo City!', hint: 'The next STAR ENGINE is in ' + nm + '! Hop in a boat and sail WEST, back to Robo City.' }; }
+  if (to === 'harbor' && from === 'city') { const b = W.boatT, a = PL.boating || !b ? SE.buoy : [b.x, b.z]; return { x: a[0], z: a[1], label: '⛵ Sail the boat east to Sunny Harbor Bay!', hint: 'A STAR ENGINE is in Sunny Harbor Bay! Take the paddle boat on the lake and sail EAST, out to sea.' }; }
+  const west = to === 'gloop' || (to === 'snow' && from === 'city'), stop = to === 'gloop' ? RAIL.gstop : to === 'snow' ? RAIL.snow : RAIL.stop;
+  const a = onT ? [stop, tz] : from === 'city' ? [RAIL.stop, tz - 3] : T ? [T.x, tz - 3] : [stop, tz];
+  const where = to === 'harbor' ? 'Robo City' : nm, why = to === 'harbor' ? 'The next STAR ENGINE is far east, in Sunny Harbor Bay!' : to === 'city' ? 'Time to go home to the STAR MACHINE!' : 'A STAR ENGINE is in ' + nm + '!';
+  return { x: a[0], z: a[1], label: '🚂 Drive the Star Train ' + (west ? 'west' : 'east') + ' to ' + where + '!', hint: why + ' Get in the Star Train. ' + (west ? 'Go WEST' : 'Turn it round and go EAST') + ' to ' + where + '!' };
+}
+function seGoal(p, land) {   // p = where Robo is in the big world. Not started: the Star Machine is the city's default goal (never in another land or up a mountain)
+  const f = S.flags; if (f.seOn === 2 || !SE.wheel) return null;
+  if (!f.seOn) return land || wildAt(p[0], p[1]) || f.first === 1 ? null : { x: SE_HUB[0], z: SE_HUB[1], label: '⭐ The Star Machine', hint: seT('Psst! Something is WRONG with the STAR MACHINE by our house. Go there and press TALK!') };
+  if (SE.fin) return null;
+  const z = seZone(p[0]), left = SE_ENG.map((e, i) => i).filter(i => !seHas(i));
+  if (!left.length) return z === 'city' ? { x: SE_HUB[0], z: SE_HUB[1], label: '⭐ Bring the Star Engines home!', hint: seT('We have all 6 STAR ENGINES! Go home to the STAR MACHINE and press TALK to switch it on!') } : seTravel(z, 'city');
+  const here = left.filter(i => SE_ENG[i].zone === z), i = here.length ? here[0] : left[0], e = SE_ENG[i];
+  if (e.zone !== z) return seTravel(z, e.zone);
+  if (e.id === 'ice' && !SN.mo.on && SN.mo.x) return { x: SN.mo.x, z: SN.mo.z, label: '🛷 Get the snowmobile!', hint: seT(e.hint) };
+  const a = e.at(); return { x: a[0], z: a[1], label: e.label, hint: seT(e.hint) };
+}
+// ---------- the story ----------
+function seTalkHub() {
+  const f = S.flags; if (dlg || PAN || cine || SE.fin) return;
+  if (f.seOn === 2) return dl([['dusty', 'The STAR MACHINE shines for ever now! Jump on it, Robo. STAR BLAST!']]);
+  if (!f.seOn) return dl([['dusty', 'Oh no! The STAR MACHINE is EMPTY! All 6 STAR ENGINES are gone!'], ['dusty', 'Look, a note! "Mwa-ha-ha! I am DUKE GOOGOOL! I stole all 6 STAR ENGINES!"'], ['dusty', 'And big gooey footprints! His GOOGOOLATOR 3000 stomped off and DROPPED them. All over the world!'], ['dusty', 'Let\'s find them, Robo! Psst... I see one already. Up there! Bounce on the star pad!']], () => { f.seOn = 1; f.seGot = f.seGot || 0; f.first = 9; sfx.task ? sfx.task() : sfx.sparkle(); seShow(); saveGame(); });
+  if (seCount() < 6) { const g = seGoal(outXZ(), null); return dl([['dusty', seCount() + ' of 6 STAR ENGINES! ' + (g ? g.hint : '')]]); }
+  dl([['dusty', 'All 6 STAR ENGINES are home! Switch it on, Robo! Count with me. One, two, three...']], () => { SE.fin = { ph: 0, t: 0, n: 0 }; seShow(); });
+}
+function seWin(i, say) {   // a STAR ENGINE is won
+  if (seHas(i)) return; const f = S.flags; f.seGot = (f.seGot || 0) | 1 << i; const n = seCount(), m = SE.eng[i], x = m ? m.position.x : PL.x, y = m ? m.position.y : PL.y + 2, z = m ? m.position.z : PL.z;
+  for (let k = 0; k < 26; k++) puff(PA, { x: x + rnd(0.6), y: y + rnd(0.6), z: z + rnd(0.6), vx: rnd(5), vy: 1 + Math.random() * 5, vz: rnd(5), grav: 7, life: 0.9, s0: 0.3, s1: 0.04, c0: [1, 0.9, 0.3] });
+  sfx.fanfare ? sfx.fanfare() : sfx.sparkle(); [523, 659, 784, 1047].forEach((q, k) => note(q, k * 0.09, 0.22, 'triangle', 0.1)); roboCheer(true); showMsg('⭐ ' + (say || 'A STAR ENGINE!') + ' ' + n + ' / 6', 2.8);
+  SE.win = 2.9; seShow(); saveGame();
+}
+function seTalkMech() {
+  if (dlg || PAN || !seHas(3) || seHas(4)) return;
+  panel({ title: '🤖 The Googoolator 3000', text: 'It will not let go of the last STAR ENGINE! What are the magic words?', cols: 3, opts: [{ icon: '🙏', label: 'PLEASE!' }, { icon: '😤', label: 'Gimme!' }, { icon: '😈', label: 'Mwa-ha-ha!' }],
+    pick(i) { if (i !== 0) { sfx.wrong ? sfx.wrong() : sfx.beep(); showMsg(i === 1 ? '🤖 "BZZT! That is NOT the magic word!"' : '🤖 "BZZT! That is MY line!"', 2); return; } closePanel();
+      dl([['glDuke', 'PLEASE, Googoolator 3000. May we have the Star Engine?'], ['seMech', 'BEEP BOOP! You said PLEASE! Here you go. THANK YOU!'], ['glDuke', 'Good heavens! It worked! Thank you! Simply marvelous, old chaps!'], ['glDuke', 'I shall clean up all this goo. And I am coming to Robo City to say sorry to my cousin!']], () => { seWin(4, 'PLEASE and THANK YOU!'); SE.m.fall = 9; }); } });
+}
+function seMechSorry() {   // the mech sat down in its own goo and the hat went BONK: the Duke says it in his own words (canon, LORE)
+  dl([['glDuke', S.flags.glStory === 3 ? 'Oh dear, oh dear. There is one more thing I must tell you, old chap...' : 'Good heavens! My Googoolator 3000! It is all goo-ed up!'], ['glDuke', 'I stole all 6 STAR ENGINES. I was just jealous of my cousin! Everybody loves King Gloop!'], ['glDuke', 'But my Googoolator 3000 turned against me. Because I never said please or thank you.'], ['glDuke', 'It ran off and dropped them all over the world. I am terribly sorry, old chaps.'], ['dusty', 'Next time, ask. Friends help friends! Look, it dropped a STAR ENGINE!']], () => { seWin(3, 'BONK! A STAR ENGINE!'); seTalkMech(); });
+}
+function seMechStep(dt) {
+  const M = SE.m, p = PL, g = SE.mech, U = g.userData, near = p.x < -330; g.visible = near; if (!near) return;
+  const [cx, cz, R] = SE_MECH, sat = M.fall >= 0, clean = seHas(4);
+  if (!sat) {   // stomping round and round; run into its legs
+    const sp = RUN * (0.5 + M.hits * 0.1); M.x += M.dir * sp * dt; M.z = cz; if (M.x > cx + R) M.dir = -1; if (M.x < cx - R) M.dir = 1; M.ry += aWrap(M.dir * Math.PI / 2 - M.ry) * Math.min(1, dt * 3.5); M.ph += dt * 3.4; M.cd -= dt;
+    const y = terrainH(M.x, M.z), s0 = Math.sin(M.ph), _u = 0; g.position.set(M.x, y + Math.abs(Math.cos(M.ph)) * 0.35, M.z); g.rotation.set(0, M.ry, Math.sin(M.ph) * 0.05);
+    U.legs[0].rotation.x = s0 * 0.5; U.legs[1].rotation.x = -s0 * 0.5; U.arms[0].rotation.x = -s0 * 0.4; U.arms[1].rotation.x = s0 * 0.4; U.arms[0].rotation.z = -0.15; U.arms[1].rotation.z = 0.15; U.hat.rotation.z = Math.sin(M.ph * 2) * 0.06;
+    const d = Math.hypot(p.x - M.x, p.z - M.z);
+    if (dt > 0 && Math.sin(M.ph) * Math.sin(M.ph - dt * 3.4) <= 0 && d < 70) { note(58, 0, 0.22, 'sine', Math.max(0.03, 0.2 - d * 0.003), 38); for (let k = 0; k < 6; k++) puff(PN, { x: M.x + rnd(1.6), y: y + 0.3, z: M.z + rnd(1.6), vx: rnd(2), vy: 1 + Math.random(), vz: rnd(2), drag: 2, life: 0.7, s0: 0.5, s1: 1.3, c0: [0.8, 0.7, 1], a0: 0.6 }); }
+    if (!M.hello && d < 40 && mode === 'play' && !dlg) { M.hello = 1; showMsg('🤖 "MWA-HA-HA! I am the GOOGOOLATOR 3000!"', 3.2); note(110, 0, 0.5, 'sawtooth', 0.1, 70); }
+    if (d < 3.3 && M.cd <= 0 && p.y < y + 5 && mode === 'play' && !dlg && !PAN) { if (!S.flags.seOn) { S.flags.seOn = 1; S.flags.seGot = S.flags.seGot || 0; S.flags.first = 9; seShow(); dustySay('Robo! It has STAR ENGINES! They belong in the STAR MACHINE by our house. Let us get all 6 back!', 8); } M.hits++; M.cd = 1.5; M.dir = -M.dir; U.goos[Math.min(2, M.hits - 1)].visible = true; sfx.splash ? sfx.splash() : sfx.pop(); note(200, 0, 0.3, 'square', 0.12, 60);
+      for (let k = 0; k < 34; k++) puff(PN, { x: M.x + rnd(2), y: y + 3 + Math.random() * 6, z: M.z + rnd(2), vx: rnd(6), vy: 2 + Math.random() * 6, vz: rnd(6), grav: 12, life: 1.2, s0: 0.6, s1: 0.25, c0: [0.46, 1, 0.1], a0: 1 });
+      showMsg(M.hits < 3 ? '💥 BONK! SPLAT! It is getting all goo-ed up! ' + M.hits + ' / 3' : '💥 BONK! SPLAT! It is ALL GOO-ED UP! Whoa... it is slipping!', 2.4);
+      if (M.hits >= 3) { M.fall = 0; M.said = 0; M.x0 = M.x; M.slip = Math.max(cx - R - 8, Math.min(cx + R + 4, M.x + ((Math.abs(p.vx) > 1.5 ? p.vx > 0 : M.x >= p.x) ? 13 : -13))) - M.x; if (Math.abs(M.slip) < 6) M.slip = Math.max(cx - R - 8, Math.min(cx + R + 4, M.x - Math.sign(M.slip || 1) * 13)) - M.x; M.sitRy = Math.atan2(p.x - (M.x + M.slip), p.z - M.z + 0.01); } }
+  } else {   // sat down in its own goo; the tall top hat pops up and comes down BONK; later it is clean and waves
+    const k = Math.min(1, M.fall / 0.9), e = k * k * (3 - 2 * k); if (M.fall < 9) M.fall += dt; if (M.fall < 9 && M.slip) M.x = M.x0 + M.slip * e; const y = terrainH(M.x, M.z); g.position.set(M.x, y - e * 2.3, M.z); g.rotation.z = 0; M.ry += aWrap((M.sitRy || 0) - M.ry) * Math.min(1, dt * 3); g.rotation.y = M.ry; g.rotation.x = clean ? 0 : -e * 0.16;
+    U.legs[0].rotation.x = U.legs[1].rotation.x = -e * 1.45; U.arms[0].rotation.x = clean ? -2.6 + Math.sin(SE.t * 5) * 0.3 : -e * 0.5; U.arms[1].rotation.x = -e * 0.5; U.arms[0].rotation.z = -0.15 - e * 0.3; U.arms[1].rotation.z = 0.15 + e * 0.3;
+    const h = M.fall < 9 ? Math.max(0, M.fall - 0.7) : 9, up = h < 1.3 ? Math.sin(h / 1.3 * Math.PI) * 4.2 : 0; U.hat.position.y = SE.hatY + up - (h >= 1.3 && h < 1.5 ? 0.25 : 0); U.hat.rotation.z = h < 1.3 ? h * 4.8 : clean ? 0 : 0.28; U.head.rotation.z = clean ? Math.sin(SE.t * 2) * 0.08 : Math.sin(SE.t * 3) * 0.05 * e;
+    if (M.fall < 9 && M.fall > 0.85 && M.said === 0) { M.said = 1; note(70, 0, 0.5, 'sine', 0.25, 30); sfx.land && sfx.land(); for (let i = 0; i < 30; i++) puff(PN, { x: M.x + rnd(4), y: y + 0.4, z: M.z + rnd(4), vx: rnd(7), vy: 1 + Math.random() * 3, vz: rnd(7), drag: 1.5, life: 1, s0: 0.7, s1: 1.8, c0: [0.5, 1, 0.2], a0: 0.8 }); showMsg('💦 SPLOOSH! It sat down in its own goo!', 1.6); }
+    if (M.fall < 9 && h >= 1.3 && M.said === 1) { M.said = 2; note(880, 0, 0.09, 'square', 0.14, 300); note(180, 0.02, 0.2, 'triangle', 0.16, 90); showMsg('🎩 BONK! Right on the hat!', 2); for (let i = 0; i < 12; i++) puff(PA, { x: M.x + rnd(1), y: y + 9.5, z: M.z + rnd(1), vx: rnd(4), vy: 2 + Math.random() * 3, vz: rnd(4), grav: 8, life: 0.8, s0: 0.3, s1: 0.05, c0: [1, 1, 0.4] }); }
+    if (M.fall < 9 && M.fall > 3.1 && M.said === 2 && !dlg && !PAN && mode === 'play') { M.said = 3; M.fall = 9; if (!seHas(3)) seMechSorry(); }
+    SE.mechT.x = M.x; SE.mechT.z = M.z + 3; SE.mechT.mesh.position.set(M.x, y, M.z + 3);
+    const want = M.fall > 1.6 && S.flags.seOn === 1 && (!clean || SE.duke2 && SE.duke2.visible && Math.hypot(p.x - M.x, p.z - M.z) < 50);
+    if (want && !SE.duke2) { SE.duke2 = addG(seMakeDuke()); SE.duke2.scale.setScalar(0.8); SE.dk = 0; if (typeof dressShadows === 'function') dressShadows(SE.duke2); }
+    if (SE.duke2) { if (want && !SE.duke2.visible) SE.dk = M.fall >= 9 && M.said !== 3 ? 1 : 0; SE.duke2.visible = want; if (GL.duke && GL.duke.mesh && (want || SE.dukeHid)) { GL.duke.mesh.visible = !want; GL.duke.gone = want; SE.dukeHid = want; }
+      if (want) { SE.dk = Math.min(1, SE.dk + dt / 1.4); const s = Math.sin(M.ry), c = Math.cos(M.ry), tx = M.x + s * 6.5 + c * 4.2, tz = M.z + c * 6.5 - s * 4.2, fx = tx + c * 14, fz = tz - s * 14, x = fx + (tx - fx) * SE.dk, z = fz + (tz - fz) * SE.dk; SE.duke2.position.set(x, terrainH(x, z) + (SE.dk < 1 ? Math.abs(Math.sin(SE.t * 10)) * 0.8 : Math.abs(Math.sin(SE.t * 3)) * 0.07), z); SE.duke2.rotation.y = SE.dk < 1 ? Math.atan2(tx - fx, tz - fz) : Math.atan2(p.x - x, p.z - z); SE.duke2.userData.hat.rotation.z = clean ? Math.sin(SE.t * 6) * 0.2 : 0.3; } }
+  }
+}
+function seGuest(m, at, k, t) { const fx = at[0] - 13, fz = at[1] - 9, x = fx + (at[0] - fx) * k, z = fz + (at[1] - fz) * k; m.position.set(x, 0.08 + (k < 1 ? Math.abs(Math.sin(t * 9)) * 0.9 : Math.abs(Math.sin(t * 3)) * 0.06), z); }
+function seFinStep(dt) {   // the ending, started by TALK at the Star Machine with all six
+  const F = SE.fin, [hx, hz] = SE_HUB; F.t += dt;
+  if (F.ph === 0) { if (F.t > 0.42 && F.n < 6) { F.t = 0; F.n++; seShow(); note(392 * Math.pow(1.122, F.n * 2), 0, 0.25, 'triangle', 0.13); sfx.item(); for (let k = 0; k < 10; k++) puff(PA, { x: hx + rnd(1.3), y: 4 + rnd(1.3), z: hz + rnd(0.5), vx: rnd(3), vy: 1 + Math.random() * 3, vz: rnd(3), grav: 6, life: 0.7, s0: 0.25, s1: 0.03, c0: [1, 0.9, 0.3] }); }
+    if (F.n >= 6 && F.t > 0.8) { F.ph = 1; F.t = 0; sfx.fanfare ? sfx.fanfare() : sfx.sparkle(); SE.top.material.emissiveIntensity = 1; SE.top.material.color.setHex(0xffd600); SE.beam.visible = true; showMsg('⭐ The STAR MACHINE is ON! ⭐', 2.4);
+      if (!SE.king) { SE.king = addG(makeNPC('king')); SE.king.scale.setScalar(0.78); SE.duke = addG(seMakeDuke()); SE.duke.scale.setScalar(0.72); SE.pop = part('c', CG(0x8e24aa, 0.5), 1.5, 2.3, 1.6, 0.3, 0.75, 0.3, SE.king); for (const m of [SE.king, SE.duke]) if (typeof dressShadows === 'function') dressShadows(m); }
+      SE.king.visible = SE.duke.visible = true; SE.pop.visible = true; const kt = W.things.find(q => q.who === 'king'); if (kt) { kt.mesh.visible = false; kt.gone = true; SE.kingT = kt; } } }
+  else if (F.ph === 1) { const k = Math.min(1, F.t / 2.2); seGuest(SE.king, SE_KING, k, F.t); seGuest(SE.duke, SE_DUKE, k, F.t + 0.4); SE.king.rotation.y = SE.duke.rotation.y = k < 1 ? 1 : Math.PI / 2; if (frameN % 14 === 0 && k < 1) note(180 + Math.random() * 60, 0, 0.12, 'sine', 0.07, 320);
+    if (k >= 1 && F.t > 2.6) { F.ph = 2; dl([['king', 'Yaaawn! What a lovely light! Who woke me up? ... Oh. I am SO thirsty.'], ['glDuke', 'Cousin! I am sorry I was jealous. PLEASE have a Super Fizzy Grape Pop!'], ['king', 'For ME? THANK YOU, Googool! GLUG GLUG GLUG GLUG!'], ['dusty', 'Uh oh. Not so fast, King Gloop! His tummy is rumbling...']], () => {
+        F.ph = 3; SE.pop.visible = false; SE.bt = 0; SE.did = 0; startCine({ dur: 8.2, upd: seBurp, end: seBurpEnd }); }); } }
+}
+function seBurp(dt, c) {   // 💨 the burp that shakes the whole world (a film the player started)
+  const t = SE.bt = c.t, [hx, hz] = SE_HUB, [kx, kz] = SE_KING, K = SE.king, B = 2.6, amp = t < B ? t / B * 0.12 : Math.exp(-(t - B) * 0.78) * 1.5, back = t < B ? 0 : Math.min(1, (t - B) / 1.2);
+  SE.amp = amp; const j = () => (Math.random() - 0.5) * 2 * amp;
+  c.cam.p.set(kx + 5.6 + back * 1.2 + j() * 0.5, 2.3 + back * 6.4 + j() * 0.5, kz + 1.2 - back * 0.6 + j() * 0.5); c.cam.l.set(kx - 1 - back * 7 + j(), 1.7 - back * 0.3 + j(), kz - 0.4 + j()); if (t >= B && t < B + 2.4) camera.position.copy(c.cam.p);
+  if (t < B) { const w = 1 + Math.sin(t * 34) * 0.05 * (0.4 + t / B), s = 0.78 * (1 + t / B * 0.22); K.scale.set(s * w, s / w, s * w); if (SE.did === 0) { SE.did = 1; showMsg('🫧 Rumble... rumble... RUMBLE...', B); } if (Math.floor(t * 5) !== Math.floor((t - dt) * 5)) note(46 + t * 8, 0, 0.24, 'sawtooth', 0.05 + t * 0.03, 40); }
+  else { const q = t - B, s = 0.78 * (1 + Math.exp(-q * 3) * 0.5 * Math.cos(q * 22)); K.scale.set(s, s * (1 + Math.exp(-q * 2) * 0.3 * Math.sin(q * 26)), s); }
+  if (t >= B && SE.did === 1) { SE.did = 2; showMsg('💨 BUUUUUUUURP!!!', 2.2); note(92, 0, 1.7, 'sawtooth', 0.3, 34); note(61, 0.05, 1.9, 'square', 0.16, 30); noise(0, 1.6, 0.25, 500);
+    if (!SE.wave) { SE.wave = addG(part('ring', new THREE.MeshBasicMaterial({ color: 0xf8a5ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, fog: false }), kx, 0.6, kz, 1, 1, 1)); SE.wave.rotation.x = -Math.PI / 2; } SE.wave.visible = true;
+    for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, v = 6 + Math.random() * 16; puff(i % 2 ? PN : PA, { x: kx + 1.2, y: 2.2, z: kz, vx: Math.cos(a) * v, vy: 2 + Math.random() * 8, vz: Math.sin(a) * v, grav: 6, drag: 0.8, life: 1.6 + Math.random(), s0: 0.5, s1: 0.15, c0: i % 3 ? [0.75, 0.4, 1] : [1, 0.9, 0.3], a0: 0.9 }); } }
+  if (t >= B && Math.random() < amp) for (let i = 0; i < 3; i++) puff(PN, { x: kx + rnd(26), y: 5 + Math.random() * 5, z: kz + rnd(26), vx: rnd(3), vy: -1 - Math.random() * 2, vz: rnd(3), drag: 0.6, life: 2, s0: 0.3, s1: 0.22, c0: Math.random() < 0.5 ? [0.3, 0.75, 0.2] : [0.95, 0.6, 0.1], a0: 1 });   // leaves shaken off every tree
+  if (SE.wave && t >= B) { const q = t - B, r = 1 + q * 46; SE.wave.scale.setScalar(r); SE.wave.material.opacity = Math.max(0, 0.9 - q * 0.3); }
+  if (t >= B + 2.6 && SE.did === 2) { SE.did = 3; showMsg('It was a burp so BIG, it shook the WHOLE WORLD! 🌍', 3.2); }
+  SE.wheel.rotation.y += dt * (2 + amp * 14);
+}
+function seBurpEnd() {
+  SE.bt = -1; SE.amp = 0; if (SE.wave) SE.wave.visible = false; W.stat.scale.y = 1; W.stat.rotation.z = 0; SE.king.scale.setScalar(0.78); const f = S.flags; f.seOn = 2; SE.fin = { ph: 4, t: 0, n: 6 }; seShow(); saveGame(); snapCamera();
+  dl([['king', '... Excuse me!'], ['dusty', 'Hee hee hee! Ha ha ha ha!'], ['glDuke', 'Good heavens! Ha ha! Simply marvelous, old chaps!'], ['dusty', 'The STAR MACHINE shines for ever now! Jump on it, Robo. STAR BLAST!']], () => { SE.fin = null; SE.party = 40; addBucks(60, 'The Star Engines are home!'); seShow(); saveGame(); });
+}
+function seStep(dt) {   // every step in the city scene (from stepWorld, after the traffic)
+  if (!SE.wheel || !PL) return; SE.t += dt; const p = PL, f = S.flags, on = f.seOn === 1, [hx, hz] = SE_HUB, play = mode === 'play' && !dlg && !PAN && !cine;
+  if (SE.bt >= 0) {   // the burp: the whole world wobbles, the cars hop (after the traffic has placed them)
+    const a = SE.amp || 0, t = SE.bt; W.stat.scale.y = 1 + Math.sin(t * 38) * 0.022 * a; W.stat.rotation.z = Math.sin(t * 31) * 0.004 * a;
+    if (t > 2.6) for (const c of (W.cars || []).concat(W.bus ? [W.bus] : [])) if (c.m && c.m.visible) { const h = Math.abs(Math.sin(t * 7 + (c.id || 0) * 1.3)) * 1.6 * Math.min(1, a * 1.4); c.m.position.y += h; c.m.rotation.z = Math.sin(t * 9 + (c.id || 0)) * 0.18 * Math.min(1, a); }
+    if (t > 2.6) for (const b of W.birds || []) b.m.position.y += Math.min(9, (t - 2.6) * 7);
+    if (t > 2.6) for (const w of W.walkers || []) if (w.m.visible) w.m.position.y = 0.08 + Math.abs(Math.sin(t * 8 + w.x)) * 0.9 * Math.min(1, a * 1.4);
+    return;
+  }
+  SE.wheel.rotation.y += dt * (f.seOn === 2 ? 1.6 : 0.5); if (SE.lab) SE.lab.visible = !W.cityOff && Math.abs(p.x - hx) < 90;
+  if (SE.fin && SE.fin.ph < 3) seFinStep(dt);
+  if (SE.party > 0) { SE.party -= dt; const far = Math.hypot(p.x - hx, p.z - hz) > 60; if (SE.king) { SE.king.position.y = 0.08 + Math.abs(Math.sin(SE.t * 4)) * 0.25; SE.duke.position.y = 0.08 + Math.abs(Math.sin(SE.t * 4 + 1)) * 0.3; SE.duke.rotation.y += dt * 2; } if (SE.party <= 0 || far) { SE.party = 0; if (SE.king) SE.king.visible = SE.duke.visible = false; if (SE.kingT) { SE.kingT.mesh.visible = true; SE.kingT.gone = false; } } }
+  // not started: Dusty says it once, in the city, when the first minute is over
+  if (!f.seOn && !SE.said && play && f.first !== 1 && msgT <= 0 && tipT <= 0 && !p.riding && !p.driving && W.t > 4 && Math.hypot(p.x - hx, p.z - hz) < 70) { SE.said = 1; dustySay('Psst! Robo! Come and look at the STAR MACHINE by our house. Something is WRONG!', 7); }
+  if (f.seOn === 2 && play && p.ground && p.vy <= 0 && p.y < 0.7 && Math.hypot(p.x - hx, p.z - hz) < 1.45 && !p.holding && !p.sit) { boing(PAD_V * 1.75, hx, 0.34, hz, 0xffd600); showMsg('⭐ STAR BLAST! ⭐', 1.4); for (let k = 0; k < 20; k++) puff(PA, { x: hx + rnd(1), y: 0.5, z: hz + rnd(1), vx: rnd(3), vy: 4 + Math.random() * 8, vz: rnd(3), grav: 5, life: 1, s0: 0.3, s1: 0.04, c0: [1, 0.9, 0.3] }); }
+  seMechStep(dt);
+  if (!on) return;
+  if (SE.win > 0) { SE.win -= dt; if (SE.win <= 0 && play) { const g = seGoal(outXZ(), null); if (g) dustySay(g.hint, 7); } }
+  SE.eng.forEach((m, i) => { if (!m || !m.visible) return; m.rotation.y += dt * 2.4; m.userData.r.rotation.x += dt * 1.7; m.position.y = m.userData.y0 + Math.sin(SE.t * 2 + i) * 0.18; });
+  if (!play) return;
+  const near = (i, r) => { const m = SE.eng[i]; return m.visible && Math.hypot(p.x - m.position.x, p.z - m.position.z) < r; };
+  if (near(0, 2.1) && Math.abs(p.y + 0.8 - SE.eng[0].position.y) < 1.7) seWin(0, 'BOING! A STAR ENGINE!');
+  if (!seHas(1)) {   // 🫧 the goo bubble: land on it three times
+    const B = SE.bub, bx = B.position.x, bz = B.position.z, d = Math.hypot(p.x - bx, p.z - bz); SE.bubV += (-SE.bubS * 300 - SE.bubV * 7) * dt; SE.bubS += SE.bubV * dt; B.scale.set(1.7 * (1 + SE.bubS * 0.5), 1.5 * (1 - SE.bubS), 1.7 * (1 + SE.bubS * 0.5)); B.position.y = 1.5 * (1 - SE.bubS); SE.bubCd -= dt;
+    if (d < 1.9 && !p.ground && p.vy < -1 && p.y < 3.4 && p.y > 1.2 && SE.bubCd <= 0) { const n = f.seBub = (f.seBub || 0) + 1; SE.bubCd = 0.4; SE.bubS = 0.3; boing(15, bx, 2.9, bz, 0xb388ff); if (n >= 3) { sfx.pop(); for (let k = 0; k < 24; k++) puff(PN, { x: bx + rnd(1.5), y: 1.5 + rnd(1.2), z: bz + rnd(1.5), vx: rnd(6), vy: Math.random() * 6, vz: rnd(6), grav: 9, life: 0.9, s0: 0.5, s1: 0.1, c0: [0.7, 0.5, 1], a0: 0.9 }); seWin(1, 'POP! A STAR ENGINE!'); } else showMsg('🫧 BOING! ' + n + ' / 3', 1.2); }
+    else if (d < 1.75 && p.y < 1.2 && SE.bubCd <= 0) { const k = (1.75 - d) / (d || 1); p.x += (p.x - bx) * k; p.z += (p.z - bz) * k; if (Math.abs(SE.bubS) < 0.02) { SE.bubS = 0.12; SE.bubTip = (SE.bubTip || 0) + 1; if (SE.bubTip % 3 === 1) showMsg(seT('🫧 Wobble wobble! Press JUMP and land on top!'), 2); } } }
+  if (near(2, 3.1) && SN.mo.on) { const m = SE.ice.position; for (let k = 0; k < 40; k++) puff(PN, { x: m.x + rnd(1.4), y: m.y + rnd(1.3), z: m.z + rnd(1.4), vx: rnd(8), vy: 1 + Math.random() * 7, vz: rnd(8), grav: 12, life: 1.1, s0: 0.45, s1: 0.1, c0: [0.8, 0.95, 1], a0: 1 }); note(1300, 0, 0.12, 'square', 0.1, 500); note(900, 0.05, 0.25, 'triangle', 0.1, 200); noise(0, 0.35, 0.2, 3500, 'highpass'); seWin(2, 'CRASH! A STAR ENGINE!'); }
+  else if (near(2, 2.6) && !SN.mo.on && SE.bubCd <= 0) { SE.bubCd = 4; showMsg('🧊 Brrr! Too hard! Drive the snowmobile into it. CRASH!', 2.4); }
+  if (near(5, 3.6) && (p.boating || p.riding === 'swim')) { sfx.splash && sfx.splash(); seWin(5, 'SPLASH! A STAR ENGINE!'); }
+  if (SE.ring.visible) SE.ring.position.y = 0.12 + Math.sin(SE.t * 2) * 0.08;
+}
+function seMiniEdges(g) {   // the city map names the other lands at its edges (D22): the world is bigger than this square
+  g.font = 'bold 9px sans-serif'; g.textBaseline = 'middle'; const tag = (t, x, y, col, al) => { g.textAlign = al; const w = g.measureText(t).width + 6, x0 = al === 'left' ? x : x - w; g.fillStyle = col; g.beginPath(); if (g.roundRect) g.roundRect(x0, y - 7, w, 14, 5); else g.rect(x0, y - 7, w, 14); g.fill(); g.fillStyle = '#fff'; g.fillText(t, al === 'left' ? x + 3 : x - 3, y + 0.5); };
+  tag('⬅ Snow Town', 1, 98, '#1565c0', 'left'); tag('⬅ Gloop Land', 1, 124, '#6a1b9a', 'left'); tag('Harbor ➡', 149, 62, '#00838f', 'right');
+}
+// ======================= SOUND: every machine has a voice, every land its song, and the city hushes at ten =======================
+// sndStep(dt) is called once per drawn frame (p15). It only READS the game: sndMachine() says what Robo is riding and how hard, and the voice of that machine is steered.
+// A voice (SND_V.<id>) is a small graph of oscillators and looped noise, built when first needed and taken down after 3 silent seconds. Nothing is created per frame: only AudioParams move.
+//   to TUNE one: its numbers are all in its own block below. `lv` = how loud, build() = what it is made of, run(V, s, P) = how it answers. Listen with ?soundcheck (or __rcDebug.soundCheck()).
+// Buses (p02): voices -> engBus, places -> ambBus, songs -> musicBus -> musicLP, all -> master. THIS is the only file that sets engBus, ambBus, musicBus and musicLP levels.
+// Nobody who wrote this could hear it: every timbre here needs a human.
+const SND = { live: {}, made: 0, w: null, clk: 0, land: null, cand: null, candT: 0, sinceT: -99, lx: 0, lz: 0, eng: null, lvl: 0, hush: false, was: null, amb: {}, birdT: 2, owlT: 5, pingT: 0, wetK: 0, stop: 0, air: 0, chk: null, buf: null };
+const sndCurve = f => { const n = 1024, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = f(i / (n - 1)); return a; };
+const SND_C = {   // one turn of a gate, 0..1: a pulse that a slow saw wave plays over and over
+  chuff: sndCurve(p => p < 0.07 ? p / 0.07 : Math.pow(1 - (p - 0.07) / 0.93, 2.4)),
+  soft: sndCurve(p => Math.sin(Math.PI * p) ** 2), chop: sndCurve(p => Math.sin(Math.PI * Math.min(1, p * 1.25)) ** 3),
+  clack: sndCurve(p => { const k = (a, w) => p < a ? 0 : p < a + 0.012 ? (p - a) / 0.012 : Math.exp(-(p - a - 0.012) / w); return Math.max(k(0.04, 0.035), 0.75 * k(0.24, 0.035)) * (1 - p) ** 0.3; }),
+  tick: sndCurve(p => p < 0.03 ? p / 0.03 : Math.exp(-(p - 0.03) / 0.07) * (1 - p)), blub: sndCurve(p => p < 0.55 ? Math.sin(Math.PI * p / 0.55) ** 2 : 0),
+};
+// ---- the kit: every node a voice makes goes through here, so it can be counted and taken down ----
+function sndKit(id, bus) {
+  const V = { id, n: 0, src: [], all: [], idle: 0, age: 0, lv: 0 }, add = x => { V.n++; V.all.push(x); return x; }, to = (x, d) => { if (d) x.connect(d); return x; };
+  V.G = (v, d) => { const g = add(actx.createGain()); g.gain.value = v; return to(g, d); };
+  V.B = (type, f, q, d) => { const b = add(actx.createBiquadFilter()); b.type = type; b.frequency.value = f; b.Q.value = q; return to(b, d); };
+  V.O = (type, f, d, det = 0) => { const o = add(actx.createOscillator()); o.type = type; o.frequency.value = f; o.detune.value = det; o.start(); V.src.push(o); return to(o, d); };
+  V.N = (d, rate = 1) => { const s = add(actx.createBufferSource()); s.buffer = noiseBuf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * 0.9); V.src.push(s); return to(s, d); };
+  V.gate = (hz, curve, d, base = 0, depth = 1) => {   // a gain that opens and shuts `hz` times a second. .f = the rate, .g = plug the sound in here, .d = how deep
+    const g = V.G(base, d), dp = V.G(depth, g.gain), sh = add(actx.createWaveShaper()); sh.curve = curve; sh.connect(dp); const o = V.O('sawtooth', hz, sh); return { f: o.frequency, g, d: dp.gain, base: g.gain, sh };
+  };
+  V.out = V.G(0, bus); return V;
+}
+function sndP(p, v, tau = 0.06) { if (p._v !== undefined && Math.abs(p._v - v) <= Math.abs(v) * 0.003 + 1e-5) return; p._v = v; p.setTargetAtTime(v, actx.currentTime, tau); }
+function sndDrop(V) { for (const s of V.src) try { s.stop(); } catch (_) {} for (const x of V.all) try { x.disconnect(); } catch (_) {} delete SND.live[V.id]; }
+const sndCl = v => Math.max(0, Math.min(1, v));
+// ---------- the machines ----------
+// s: v = speed (m/s), k = speed 0..1 of its top, thr = push 0..1, air = off the ground, up = just switched on (1 -> 0 in half a second)
+const SND_V = {
+  /* 🚗 the car: two saws a hair apart and a triangle an octave down through a lowpass that opens with the revs, all "putt-putt-ed" at half pitch (deep at rest, smooth at speed).
+     Three gears: the note climbs, drops a little, climbs higher. Tyres = bandpassed noise by speed. Skid = two wobbling triangles + noise. Turbo = noise whoosh + a whistle. */
+  car: { lv: 0.15, build(V) {
+    const lp = V.lp = V.B('lowpass', 500, 1.2, V.out); V.pt = V.gate(26, SND_C.chuff, lp, 0.5, 0.6); V.o = [V.O('sawtooth', 60, V.G(0.5, V.pt.g), -6), V.O('sawtooth', 60, V.G(0.45, V.pt.g), 7), V.O('triangle', 30, V.G(0.3, V.pt.g)), V.O('triangle', 180, V.wh = V.G(0.05, V.out))]; V.hz = V.o[0].frequency;
+    V.ty = V.G(0, V.out); V.tyB = V.B('bandpass', 500, 0.7, V.ty); V.N(V.tyB);
+    V.sk = V.G(0, V.out); const sb = V.B('bandpass', 1100, 1.4, V.sk); V.sq = [V.O('triangle', 720, sb), V.O('triangle', 905, sb)]; V.O('sine', 11, V.G(26, V.sq[0].frequency)); V.N(V.G(0.5, sb));
+    V.tb = V.G(0, V.out); V.tbB = V.B('bandpass', 900, 1.2, V.tb); V.N(V.tbB); V.tw = V.O('sine', 600, V.G(0.18, V.tb));
+  }, run(V, s, P) {
+    const g = s.k < 0.3 ? 0 : s.k < 0.62 ? 1 : 2, a = [0, 0.3, 0.62][g], b = [0.3, 0.62, 1.05][g], f = (s.k - a) / (b - a), hz = ([50, 68, 88][g] + f * [30, 34, 36][g] + s.thr * 7 + (s.air ? 24 : 0) + (s.boost ? 22 : 0) + s.up * 26) * (s.tone || 1), r = sndCl((hz - 45) / 85);
+    P(V.o[0].frequency, hz, 0.07); P(V.o[1].frequency, hz, 0.07); P(V.o[2].frequency, hz / 2, 0.07); P(V.o[3].frequency, hz * 3, 0.07); P(V.pt.f, hz / 2, 0.07);
+    P(V.lp.frequency, 640 + r * 1000 + s.thr * 420); P(V.pt.base, 0.4 + r * 0.45); P(V.pt.d, 0.75 - r * 0.6); P(V.wh.gain, 0.09 + r * 0.07);
+    P(V.ty.gain, s.air ? 0 : s.k * s.k * 0.5); P(V.tyB.frequency, 350 + s.v * 30); P(V.sk.gain, s.air ? 0 : sndCl((s.slip - 1.6) / 6) * 0.42, 0.05); P(V.sq[0].frequency, 640 + s.slip * 14); P(V.sq[1].frequency, 820 + s.slip * 16);
+    P(V.tb.gain, s.boost ? 0.5 : 0, 0.15); P(V.tbB.frequency, s.boost ? 1700 : 700, 0.4); P(V.tw.frequency, s.boost ? 1500 : 500, 0.5); return 0.62 + r * 0.3 + s.thr * 0.12;
+  } },
+  /* 🚌 the bus: a big slow diesel. A square and a saw very low, "clatter" = noise knocking at the engine's own rate, a long low lowpass. When it stops: "tssh!" (its air brakes). */
+  bus: { lv: 0.24, build(V) {
+    V.lp = V.B('lowpass', 420, 0.9, V.out); V.pt = V.gate(15, SND_C.chuff, V.lp, 0.35, 0.8); V.o = [V.O('square', 38, V.G(0.28, V.pt.g)), V.O('sawtooth', 76, V.G(0.4, V.pt.g), 9), V.O('triangle', 152, V.G(0.5, V.pt.g))]; V.hz = V.o[1].frequency;
+    V.kn = V.gate(15, SND_C.tick, V.out, 0, 0.6); V.N(V.B('bandpass', 1300, 1.5, V.kn.g)); V.ty = V.G(0, V.out); V.N(V.B('lowpass', 420, 0.5, V.ty)); V.tr = V.O('triangle', 300, V.trG = V.G(0, V.out));
+  }, run(V, s, P) {
+    const g = s.k < 0.45 ? 0 : 1, hz = 33 + (g ? 8 + (s.k - 0.45) * 34 : s.k * 40) + s.thr * 4 + s.up * 10;
+    P(V.o[0].frequency, hz, 0.12); P(V.o[1].frequency, hz * 2, 0.12); P(V.o[2].frequency, hz * 4, 0.12); P(V.pt.f, hz / 2, 0.12); P(V.kn.f, hz / 2, 0.12); P(V.kn.d, 0.6 - s.k * 0.3); P(V.lp.frequency, 600 + s.thr * 340 + s.k * 260, 0.1);
+    P(V.ty.gain, s.k * 0.5); P(V.tr.frequency, 260 + s.v * 34, 0.15); P(V.trG.gain, s.k * 0.05); return 0.7 + s.thr * 0.2 + s.k * 0.1;
+  } },
+  /* 🚒 the fire truck: the bus's big brother with a brassy growl (three saws, a resonant filter) and a turbo spool that whistles up when he pushes. The hose = wide hiss + a watery burble while the water runs. */
+  truck: { lv: 0.165, build(V) {
+    V.lp = V.B('lowpass', 500, 3, V.out); V.pt = V.gate(20, SND_C.chuff, V.lp, 0.5, 0.6); V.o = [V.O('sawtooth', 44, V.G(0.5, V.pt.g), -8), V.O('sawtooth', 66, V.G(0.3, V.pt.g), 8), V.O('sawtooth', 88, V.G(0.35, V.pt.g))]; V.hz = V.o[2].frequency;
+    V.sp = V.O('sine', 500, V.spG = V.G(0, V.out)); V.ty = V.G(0, V.out); V.N(V.B('bandpass', 380, 0.6, V.ty));
+    V.ho = V.G(0, V.out); V.N(V.B('bandpass', 2600, 0.6, V.ho)); const bu = V.gate(9, SND_C.blub, V.ho, 0.1, 0.9); V.N(V.B('bandpass', 700, 2.5, bu.g)); V.O('sine', 1.7, V.G(3, bu.f));
+  }, run(V, s, P) {
+    const hz = 40 + s.k * 34 + s.thr * 6 + s.up * 12; P(V.o[0].frequency, hz, 0.1); P(V.o[1].frequency, hz * 1.5, 0.1); P(V.o[2].frequency, hz * 2, 0.1); P(V.pt.f, hz / 2, 0.1); P(V.lp.frequency, 620 + s.thr * 560 + s.k * 400, 0.12);
+    P(V.sp.frequency, 480 + s.thr * 500 + s.k * 420, 0.45); P(V.spG.gain, 0.015 + s.thr * 0.05, 0.3); P(V.ty.gain, s.k * 0.4); P(V.ho.gain, s.hose ? 0.55 : 0, 0.08); return 0.65 + s.thr * 0.25 + s.k * 0.1;
+  } },
+  /* 🚜 the digger: a slow "dugga-dugga" (square, gated hard), its tracks clank-clank by speed, and a hydraulic "eeeooo" while the arm digs. */
+  digger: { lv: 0.14, build(V) {
+    V.lp = V.B('lowpass', 520, 1, V.out); V.pt = V.gate(11, SND_C.chuff, V.lp, 0.12, 1); V.o = [V.O('square', 44, V.G(0.45, V.pt.g)), V.O('sawtooth', 88, V.G(0.3, V.pt.g), 12), V.O('triangle', 176, V.G(0.3, V.pt.g))]; V.hz = V.o[1].frequency;
+    V.ck = V.gate(3, SND_C.clack, V.ckG = V.G(0, V.out)); const cb = V.B('bandpass', 900, 5, V.ck.g); V.N(V.G(1.6, cb)); V.O('triangle', 640, V.G(0.35, V.ck.g)); V.hy = V.O('triangle', 200, V.hyG = V.G(0, V.out)); V.hy2 = V.O('sine', 402, V.hyG);
+  }, run(V, s, P) {
+    const e = s.dig > 0 ? 1 - s.dig / 1.1 : 0, hz = 38 + s.k * 16 + s.thr * 5 + s.up * 8 - (s.dig > 0 ? 5 : 0); P(V.o[0].frequency, hz, 0.1); P(V.o[1].frequency, hz * 2, 0.1); P(V.o[2].frequency, hz * 4, 0.1); P(V.pt.f, 8 + s.k * 6 + s.thr * 2, 0.12); P(V.lp.frequency, 460 + s.thr * 300);
+    P(V.ck.f, 1 + s.v * 0.9); P(V.ckG.gain, sndCl(s.v / 1.5) * 0.5); const h = s.dig > 0 ? 210 + Math.sin(e * Math.PI) * 230 : 200; P(V.hy.frequency, h, 0.08); P(V.hy2.frequency, h * 2.01, 0.08); P(V.hyG.gain, s.dig > 0 ? 0.2 : 0, 0.05); return 0.75 + s.thr * 0.2;
+  } },
+  /* 🚂 the Star Train: steam, not an engine. "CHUFF chuff" = noise in two bands (body and hiss), gated; the rate IS the speed. Under it a low huff tone, over it the wheels' da-dum on the rail joints. At rest it breathes: a slow soft "hssss". */
+  train: { lv: 0.34, build(V) {
+    V.ch = V.gate(1, SND_C.chuff, V.chG = V.G(0.6, V.out), 0.04, 1); V.b1 = V.B('bandpass', 420, 0.9, V.G(1.3, V.ch.g)); V.b2 = V.B('bandpass', 1500, 0.8, V.G(0.35, V.ch.g)); V.N(V.b1); V.N(V.b2, 0.8); V.hu = V.O('triangle', 92, V.G(0.3, V.ch.g)); V.hz = V.ch.f;
+    V.wh = V.gate(1, SND_C.clack, V.whG = V.G(0, V.out)); V.N(V.B('bandpass', 1900, 3, V.wh.g)); V.O('sine', 210, V.G(0.5, V.wh.g)); V.ru = V.G(0, V.out); V.N(V.B('lowpass', 240, 0.6, V.ru)); V.hs = V.G(0, V.out); V.N(V.B('highpass', 3200, 0.4, V.hs)); V.O('sine', 0.3, V.hsL = V.G(0, V.hs.gain));
+  }, run(V, s, P) {
+    const go = sndCl(s.v / 1.2); P(V.ch.f, 0.9 + s.v * 0.46, 0.12); P(V.chG.gain, 0.3 + go * 0.35 + s.thr * 0.35, 0.1); P(V.b1.frequency, 420 + s.thr * 180 + s.k * 180); P(V.b2.frequency, 1300 + s.k * 700); P(V.hu.frequency, 84 + s.k * 34, 0.15);
+    P(V.wh.f, Math.max(0.3, s.v / 7.5), 0.15); P(V.whG.gain, go * 0.34); P(V.ru.gain, s.k * 0.6); P(V.hs.gain, 0.035 * (1 - go) + s.brake * 0.1, 0.2); P(V.hsL.gain, 0.03 * (1 - go), 0.2); return 0.85;
+  } },
+  /* 🛶 the paddle boat: no engine at all. The wheel's slap-slosh (noise, gated by speed), a wooden creak now and then, water lapping under it. */
+  paddle: { lv: 0.54, build(V) {
+    V.sl = V.gate(1.4, SND_C.blub, V.slG = V.G(0, V.out)); V.b = V.B('bandpass', 800, 1, V.sl.g); V.N(V.b); V.hz = V.sl.f; const la = V.gate(0.45, SND_C.soft, V.out, 0.04, 0.12); V.N(V.B('lowpass', 520, 0.8, la.g));
+    V.cr = V.gate(0.7, SND_C.tick, V.crG = V.G(0, V.out)); const c = V.O('sawtooth', 210, V.B('bandpass', 620, 6, V.cr.g)); V.O('sine', 6, V.G(18, c.frequency));
+  }, run(V, s, P) { P(V.sl.f, 1.1 + s.v * 0.42, 0.12); P(V.slG.gain, s.air ? 0 : 0.12 + sndCl(s.v / 5) * 0.4 + s.thr * 0.2, 0.1); P(V.b.frequency, 620 + s.v * 45); P(V.cr.f, 0.5 + s.v * 0.1); P(V.crG.gain, sndCl(s.v / 4) * 0.09); return 0.9; } },
+  /* 🚤 the speedboat: an outboard. A bright square + saw, buzzing at a quarter pitch, that SCREAMS a little when it leaves the water; spray = highpassed noise, slapping on the waves. */
+  speedboat: { lv: 0.15, build(V) {
+    V.lp = V.B('lowpass', 900, 2, V.out); V.pt = V.gate(24, SND_C.soft, V.lp, 0.45, 0.6); V.o = [V.O('sawtooth', 90, V.G(0.45, V.pt.g), -9), V.O('square', 90, V.G(0.3, V.pt.g), 8), V.O('triangle', 180, V.G(0.4, V.pt.g))]; V.hz = V.o[0].frequency;
+    V.wa = V.G(0, V.out); const sl = V.gate(3, SND_C.soft, V.wa, 0.45, 0.6); V.sl = sl; V.waB = V.B('bandpass', 1600, 0.5, sl.g); V.N(V.waB);
+  }, run(V, s, P) { const hz = 62 + s.k * 92 + s.thr * 12 + (s.air ? 42 : 0) + s.up * 30; P(V.o[0].frequency, hz, 0.09); P(V.o[1].frequency, hz, 0.09); P(V.o[2].frequency, hz * 2, 0.09); P(V.pt.f, hz / 4, 0.09); P(V.lp.frequency, 600 + s.k * 1100 + s.thr * 300); P(V.wa.gain, s.air ? 0.05 : s.k * 0.75, 0.05); P(V.waB.frequency, 900 + s.k * 1300); P(V.sl.f, 2 + s.v * 0.2); return 0.6 + s.k * 0.25 + s.thr * 0.12; } },
+  /* 🟡 the Yellow Submarine: a round electric hum (two sines and a fifth), a slow propeller whum-whum, and under water: blub-blub bubbles (sines that chirp upward) and a sonar "ping" (sent from sndStep). */
+  submarine: { lv: 0.19, build(V) {
+    V.pr = V.gate(3, SND_C.soft, V.out, 0.55, 0.45); V.o = [V.O('triangle', 98, V.G(0.24, V.pr.g)), V.O('triangle', 147, V.G(0.28, V.pr.g)), V.O('triangle', 197, V.G(0.34, V.pr.g))]; V.hz = V.o[0].frequency; V.wh = V.G(0.1, V.pr.g); V.N(V.B('lowpass', 380, 0.8, V.wh));
+    V.bu = V.G(0, V.out); for (const [r, f, w] of [[3.1, 300, 420], [4.7, 480, 560]]) { const g = V.gate(r, SND_C.blub, V.bu), o = V.O('sine', f, g.g); g.sh.connect(V.G(w, o.frequency)); V.O('sine', r * 0.13, V.G(r * 0.35, g.f)); }
+  }, run(V, s, P) { const m = (1 + s.k * 0.42 + s.thr * 0.06) * (1 - s.deep * 0.12); P(V.o[0].frequency, 98 * m, 0.2); P(V.o[1].frequency, 147 * m, 0.2); P(V.o[2].frequency, 197 * m, 0.2); P(V.pr.f, 2 + s.v * 0.5, 0.2); P(V.wh.gain, 0.1 + s.k * 0.5); P(V.bu.gain, s.deep * (0.13 + s.k * 0.1), 0.2); return 0.8; } },
+  /* 🚁 the Whirly Duster: three feather dusters going round. Chop = soft low noise + a low tone in the same gate (rate = lift), a feathery swish on top, a small warm turbine note. */
+  heli: { lv: 0.28, build(V) {
+    V.ch = V.gate(8, SND_C.chop, V.out, 0.1, 0.9); V.b = V.B('lowpass', 420, 1.2, V.G(1, V.ch.g)); V.N(V.b); V.O('triangle', 74, V.G(0.22, V.ch.g)); V.O('triangle', 148, V.G(0.26, V.ch.g)); V.fe = V.G(0.12, V.ch.g); V.N(V.B('bandpass', 2300, 0.8, V.fe)); V.hz = V.ch.f;
+    V.tu = [V.O('triangle', 392, V.tuG = V.G(0.05, V.out)), V.O('sine', 590, V.tuG)];
+  }, run(V, s, P) { const l = sndCl((s.lift + 7.5) / 15), r = s.alt < 0.1 && s.lift < 0.5 ? 6.5 : 8 + l * 5 + s.k * 1.2; P(V.ch.f, r - s.up * 3, 0.18); P(V.b.frequency, 520 + l * 320 + s.k * 160); P(V.fe.gain, 0.1 + l * 0.1 + s.k * 0.12); P(V.tu[0].frequency, 340 + l * 130, 0.25); P(V.tu[1].frequency, 512 + l * 196, 0.25); return 0.6 + l * 0.3 + (1 - s.up) * 0.1; } },
+  /* 🎈 the balloon: silence and air. The burner is a big soft "FWOOOSH" (low roar + breath) only while he holds it; the basket creaks. The wind is its own voice below. */
+  balloon: { lv: 0.3, build(V) {
+    V.bu = V.G(0, V.out); V.b = V.B('lowpass', 500, 0.8, V.bu); V.N(V.b, 0.8); const fl = V.gate(13, SND_C.soft, V.bu, 0.12, 0.2); V.N(V.B('bandpass', 1200, 0.6, fl.g)); V.O('sine', 1.3, V.G(4, fl.f)); V.hz = V.b.frequency;
+    const cr = V.gate(0.31, SND_C.tick, V.out, 0, 0.05); const c = V.O('sawtooth', 170, V.B('bandpass', 560, 7, cr.g)); V.O('sine', 5, V.G(16, c.frequency)); V.G(0, V.out);
+  }, run(V, s, P) { P(V.bu.gain, s.burn * 0.75, s.burn > 0.5 ? 0.06 : 0.2); P(V.b.frequency, 300 + s.burn * 480, 0.12); return 1; } },
+  /* 🚀 the rocket: a wide warm roar (never a scream): brown-ish noise through a lowpass that opens as it goes faster, a low saw, a gentle crackle, and a small happy whistle that rises when it climbs. */
+  rocket: { lv: 0.18, build(V) {
+    V.lp = V.B('lowpass', 500, 0.7, V.out); V.N(V.G(0.9, V.lp), 0.6); V.o = V.O('sawtooth', 52, V.G(0.35, V.lp)); V.o2 = V.O('sawtooth', 104, V.G(0.22, V.lp), 8); V.hz = V.o2.frequency; V.cr = V.gate(19, SND_C.tick, V.out, 0, 0.3); V.N(V.B('bandpass', 850, 0.8, V.cr.g));
+    V.wh = V.O('sine', 660, V.whG = V.G(0.02, V.out)); V.O('sine', 5.5, V.G(9, V.wh.frequency));
+  }, run(V, s, P) { P(V.o.frequency, 44 + s.k * 26, 0.15); P(V.o2.frequency, 88 + s.k * 52, 0.15); P(V.lp.frequency, 380 + s.k * 620 + s.thr * 260, 0.15); P(V.cr.f, 15 + s.k * 9); P(V.wh.frequency, 560 + s.climb * 330 + s.k * 120, 0.2); P(V.whG.gain, 0.012 + sndCl(s.climb) * 0.03, 0.2); return 0.75 + s.k * 0.2; } },
+  /* 🔥 the jet boots: two little gas rings: "pffffrrrr". Hissy noise + a saw, fluttering; the pitch climbs with him, and the flutter turns to a sputter when the tank is nearly empty. */
+  boots: { lv: 0.15, build(V) {
+    V.fl = V.gate(24, SND_C.soft, V.out, 0.55, 0.45); V.b = V.B('bandpass', 1100, 0.7, V.G(0.9, V.fl.g)); V.N(V.b); V.lp = V.B('lowpass', 900, 1.5, V.fl.g); V.o = [V.O('sawtooth', 150, V.G(0.28, V.lp), -8), V.O('sawtooth', 225, V.G(0.16, V.lp), 8)]; V.hz = V.o[0].frequency;
+  }, run(V, s, P) { const hz = 130 + sndCl((s.vy + 3) / 9) * 90 + s.fuel * 24, low = sndCl(1 - s.fuel / 0.3); P(V.o[0].frequency, hz); P(V.o[1].frequency, hz * 1.5); P(V.b.frequency, 900 + hz * 2.4); P(V.fl.f, 26 - low * 14); P(V.fl.base, 0.6 - low * 0.55); P(V.fl.d, 0.4 + low * 0.6); return 0.9; } },
+  /* 🛷 the snowmobile: a two-stroke "brrrap": a square through a nasal bandpass, buzzing at half pitch; its track flaps; snow hisses past. */
+  snowmobile: { lv: 0.23, build(V) {
+    V.bp = V.B('bandpass', 620, 1.1, V.out); V.pt = V.gate(38, SND_C.chuff, V.bp, 0.25, 0.9); V.o = [V.O('square', 78, V.G(0.6, V.pt.g)), V.O('sawtooth', 156, V.G(0.35, V.pt.g), 10)]; V.hz = V.o[0].frequency; V.fp = V.gate(9, SND_C.tick, V.fpG = V.G(0, V.out)); V.N(V.B('bandpass', 380, 1.4, V.fp.g));
+    V.sn = V.G(0, V.out); V.N(V.snB = V.B('bandpass', 2600, 0.5, V.sn));
+  }, run(V, s, P) { const hz = 66 + s.k * 78 + s.thr * 12 + (s.air ? 26 : 0) + s.up * 24; P(V.o[0].frequency, hz, 0.08); P(V.o[1].frequency, hz * 2, 0.08); P(V.pt.f, hz / 2, 0.08); P(V.bp.frequency, 480 + s.k * 620 + s.thr * 150); P(V.fp.f, 4 + s.v * 0.9); P(V.fpG.gain, s.air ? 0 : s.k * 0.6); P(V.sn.gain, s.air ? 0 : s.k * 0.32); return 0.65 + s.k * 0.2 + s.thr * 0.15; } },
+  /* 🛷 the sled on snow: the runners' "shhhhhh", higher the faster, over a small rumble, with sleigh bells that shake in time with the speed. Off the jump it all goes quiet but the bells. */
+  sled: { lv: 0.22, build(V) {
+    V.sh = V.G(0, V.out); V.b = V.B('bandpass', 1500, 0.6, V.sh); V.N(V.b); V.hz = V.b.frequency; V.ru = V.G(0, V.out); V.N(V.B('lowpass', 300, 0.7, V.ru)); V.be = V.gate(5, SND_C.tick, V.beG = V.G(0.06, V.out)); for (const f of [2637, 3136, 3951]) V.O('sine', f, V.G(0.33, V.be.g));
+  }, run(V, s, P) { P(V.b.frequency, 1100 + s.v * 150, 0.1); P(V.sh.gain, s.air ? 0 : 0.06 + s.k * 0.6, 0.05); P(V.ru.gain, s.air ? 0 : s.k * 0.45, 0.05); P(V.be.f, 3 + s.v * 0.45); P(V.beG.gain, 0.1 + s.k * 0.2); return 0.9; } },
+  /* 🟣 the jelly sled at Gloop Land: it squelches. Fat wet blubs, faster with speed, on a slippery hiss. */
+  jellysled: { lv: 0.18, build(V) {
+    V.bl = V.gate(4, SND_C.blub, V.out, 0, 0.5); const o = V.O('sine', 170, V.bl.g); V.sw = V.G(260, o.frequency); V.bl.sh.connect(V.sw); V.o = o; V.hz = V.bl.f; V.sh = V.gate(4, SND_C.soft, V.shG = V.G(0, V.out), 0.4, 0.6); V.N(V.B('bandpass', 900, 1.1, V.sh.g));
+  }, run(V, s, P) { P(V.bl.f, 2.4 + s.v * 0.55, 0.1); P(V.sh.f, 2.4 + s.v * 0.55, 0.1); P(V.o.frequency, 150 + s.k * 90); P(V.sw.gain, 200 + s.k * 260); P(V.shG.gain, s.air ? 0 : 0.1 + s.k * 0.5); return 0.9; } },
+  /* 💨 the wind when he flies (balloon, helicopter, rocket, parachute, jet boots): two slow-moving bands of air; more and higher with height and speed. */
+  wind: { lv: 0.34, wind: 1, build(V) { V.g1 = V.G(0.5, V.out); V.b1 = V.B('bandpass', 420, 1.1, V.g1); V.N(V.b1); V.b2 = V.B('bandpass', 900, 2.2, V.G(0.3, V.out)); V.N(V.b2, 0.9); V.O('sine', 0.17, V.G(130, V.b1.frequency)); V.O('sine', 0.11, V.G(240, V.b2.frequency)); V.hz = V.b1.frequency; },
+    run(V, s, P) { P(V.b1.frequency, 300 + s.a * 260, 0.4); P(V.b2.frequency, 700 + s.a * 500, 0.4); return s.a; } },
+  // ---------- the places (ambBus) ----------
+  /* 🌊 lapping water: two slow washes that never quite agree */
+  waves: { lv: 0.3, amb: 1, build(V) { for (const [r, f, d] of [[0.19, 480, 0.6], [0.31, 900, 0.22]]) { const g = V.gate(r, SND_C.soft, V.out, 0.07, d); V.N(V.B('lowpass', f, 0.7, g.g)); } }, run: () => 1 },
+  /* ❄️ a soft white wind over Snow Town */
+  snowwind: { lv: 0.07, amb: 1, build(V) { const b = V.B('bandpass', 520, 2.6, V.out); V.N(b); V.O('sine', 0.09, V.G(190, b.frequency)); V.O('sine', 0.053, V.G(0.4, V.out.gain)); }, run: () => 1 },
+  /* 🦗 crickets: a high sine, trilled, in little phrases */
+  crickets: { lv: 0.022, amb: 1, build(V) { for (const [f, t, r] of [[4150, 31, 0.9], [4620, 27, 0.63]]) { const p = V.gate(r, SND_C.blub, V.out), g = V.gate(t, SND_C.soft, p.g); V.O('sine', f, V.G(0.6, g.g)); } }, run: () => 1 },
+};
+// ---------- what is Robo riding, and how hard? (reads the rides' own state: r01 r05 r06 r07 r08 r09 r13 r14 r15 r19) ----------
+function sndMachine() {
+  const p = PL, up = keys.has('up') || keys.has('jump') ? 1 : 0; if (!p) return null;
+  if (p.driving && p.car) {
+    const c = p.car, d = p.dr || {}, v = Math.abs(p.sp || 0), top = c.own ? [0, 12, 15, 18][S.car.engine] || 12 : c.feel.top, slip = Math.abs(p.vx * Math.cos(p.face) - p.vz * Math.sin(p.face)) || 0;
+    return { id: c === W.bus ? 'bus' : c.truck ? 'truck' : c.digger ? 'digger' : 'car', v, k: Math.min(1.1, v / top), thr: sndCl(Math.abs(d.thr || 0)), air: !p.ground && !d.loop, slip: d.loop ? 0 : slip, boost: p.boost > 0, hose: !!c.truck && c.sprayT > 0, dig: c.digger ? c.digT || 0 : 0, tone: c.own ? 0.96 : 0.94 + (c.id % 4) * 0.045 };
+  }
+  if (p.boating) { const b = p.bt || {}, o = p.bo || {}, F = b.fast ? 2.3 : b.sub ? 1.4 : 1, v = Math.abs(o.vf || 0); return { id: b.fast ? 'speedboat' : b.sub ? 'submarine' : 'paddle', v, k: sndCl(v / (10.5 * F * 0.8)), thr: keys.has('up') ? 1 : 0, air: o.h > 0.1, deep: sndCl(-(o.dz || 0) / 1.6) }; }
+  const f = p.fl || {};
+  switch (p.riding) {
+    case 'train': { const v = Math.abs(W.train.v); return { id: 'train', v, k: sndCl(v / RAIL.top), thr: sndCl(f.thr || 0), brake: (keys.has('jump') || f.out) && v > 1 ? 1 : 0 }; }
+    case 'heli': return { id: 'heli', v: p.sp, k: sndCl(p.sp / HELI.fwd), lift: f.vy || 0, alt: f.alt || 0, h: f.alt || 0 };
+    case 'balloon': return { id: 'balloon', v: p.sp, k: sndCl(p.sp / 12), burn: f.burn || 0, h: f.alt || 0 };
+    case 'rocket': return { id: 'rocket', v: f.v || 0, k: sndCl(((f.v || 0) - 7) / (RKT.fast - 7)), thr: keys.has('up') ? 1 : 0, climb: sndCl(f.climb || 0), h: f.alt || 0 };
+    case 'chute': return { id: null, v: 6, k: 0.4, h: 12 };
+  }
+  if (SN.mo.on) { const v = Math.hypot(SN.mo.vx || 0, SN.mo.vz || 0); return { id: 'snowmobile', v, k: sndCl(v / 19), thr: moveInput() ? 1 : 0, air: !p.ground }; }
+  if (SN.sled || GL.sled) { const s = SN.sled || GL.sled, v = Math.hypot(s.vx, s.vz); return { id: SN.sled ? 'sled' : 'jellysled', v, k: sndCl(v / 15), thr: up, air: !p.ground }; }
+  if (GAR.boots.on) return { id: 'boots', v: 5, k: 0.3, vy: p.vy || 0, fuel: GAR.boots.fuel, h: Math.max(0, p.y - 2) };
+  return null;
+}
+// ---------- the land he stands in, for the songs: it must hold for 1.5 s, and a song plays 6 s at least; a warp, a door or CONTINUE counts at once ----------
+function sndLand() {
+  if (!PL || !W || W.id === 'station') return null; const o = outXZ(), L = landAt(o[0], o[1]), id = L ? L.id : null;
+  if (SND.w !== W || Math.hypot(o[0] - SND.lx, o[1] - SND.lz) > 40) { SND.w = W; SND.land = SND.cand = id; SND.sinceT = -99; }
+  SND.lx = o[0]; SND.lz = o[1];
+  if (id === SND.land) { SND.cand = id; return SND.land; } if (id !== SND.cand) { SND.cand = id; SND.candT = SND.clk; }
+  if (SND.clk - SND.candT > 1.5 && SND.clk - SND.sinceT > 6) { SND.land = id; SND.sinceT = SND.clk; } return SND.land;
+}
+function sndSong() {   // sceneSong (p10) asks this for the outdoors and the land shops: null = the city's own tunes
+  if (SND.chk && SND.chk.song) return SND.chk.song; const l = sndLand(); if (l && SONGS[l]) return isNight() && SONGS[l + 'night'] ? l + 'night' : l;
+  return !l && ncSleep && W.id === 'city' ? 'lullaby' : null;
+}
+// ---------- ten o'clock and six o'clock (called by ncSetSleep, r18): one second in which the whole city is heard to go to sleep, or to wake ----------
+function sndCue(z) {
+  if (mode !== 'play' || !actx || SND.land) return;
+  if (z) { note(587, 0, 1.5, 'triangle', 0.1, 73); note(440, 0.06, 1.6, 'sine', 0.09, 55); noise(0, 1.3, 0.05, 500); [0.35, 0.62, 0.95].forEach((t, i) => note(300 - i * 70, t, 0.12, 'triangle', 0.05, 160 - i * 40)); SND.owlT = 2.6; }   // a power-down: "vwooooom", and three switches going off
+  else { note(98, 0, 1.1, 'triangle', 0.08, 784); note(147, 0.08, 1.1, 'sine', 0.07, 1175); noise(0.1, 1, 0.03, 2400, 'bandpass'); SND.birdT = 1.2; }
+}
+const sndRnd = (a, b) => a + Math.random() * (b - a);
+function sndPlaces(dt, near) {   // the little voices of a place: one-shots, seconds apart
+  const l = SND.land, A = ambBus, out = W.id === 'city', q = near ? 1.7 : 1; if (!out) return;
+  if (SND.hush) { if ((SND.owlT -= dt) <= 0) { SND.owlT = sndRnd(13, 24); const f = sndRnd(350, 385); note(f, 0, 0.34, 'sine', 0.09, f * 0.93, A); note(f, 0.62, 0.2, 'sine', 0.08, f * 0.97, A); note(f, 0.88, 0.5, 'sine', 0.09, f * 0.9, A); } return; }   // "hoo... hoo-hooo"
+  if ((SND.birdT -= dt * (1 / q)) > 0) return;
+  if (l === 'harbor') { SND.birdT = sndRnd(5, 12); if (isNight()) return note(174, 0, 1.4, 'triangle', 0.05, 172, A); const f = sndRnd(1050, 1350), n = 2 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) note(f * (1 - i * 0.03), i * 0.27, 0.22, 'triangle', 0.045 - i * 0.006, f * 0.66, A); }   // gulls: "kyow kyow kyow" (at night, a far boat's horn)
+  else if (l === 'snow') { SND.birdT = sndRnd(3, 7); const S0 = [1568, 1760, 2093, 2349, 2637, 3136]; for (let i = 0; i < 4; i++) note(S0[Math.random() * 6 | 0], i * 0.11 + Math.random() * 0.05, 0.7, 'sine', 0.026, null, A); }   // sleigh-bell twinkle
+  else if (l === 'gloop') { SND.birdT = sndRnd(1.2, 3.6); const f = sndRnd(130, 300), n = 1 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) note(f * (1 + i * 0.18), i * 0.17, 0.13, 'sine', 0.085, f * (2.1 + i * 0.3), A); }   // blub-blub
+  else if (!isNight()) { SND.birdT = sndRnd(3, 8); const f = sndRnd(2300, 3300), n = 2 + (Math.random() * 4 | 0), d = sndRnd(0.09, 0.16); for (let i = 0; i < n; i++) note(f * (i % 2 ? 1.12 : 1), i * d, d * 0.75, 'sine', 0.045, f * (i % 2 ? 0.95 : 1.25), A); }   // city birds
+  else SND.birdT = 5;
+}
+// ---------- the one step ----------
+function sndWant(want, id, s, k) { if (k > 0.004) want[id] = { s, k }; }
+function sndStep(dt) {
+  if (!actx || actx.state !== 'running' || !engBus) return; SND.clk += dt; const want = {}, playing = mode === 'play', C = SND.chk; let s = null, talk = 1;
+  if (C) s = sndCheckStep(dt);
+  else if (playing && !cine && W) { s = sndMachine(); talk = dlg || panelOpen() || fading ? 0.6 : 1; }   // pause, title, credits, a ride film: every engine is off. While somebody talks they are lower.
+  const id = s && s.id; if (id !== SND.eng) { if (id) SND.upT = 1; if (SND.eng === 'bus' || SND.eng === 'truck') if (playing) noise(0, 0.45, 0.05, 3400, 'bandpass'); SND.eng = id || null; } SND.upT = Math.max(0, (SND.upT || 0) - dt * 2); if (s) { s.up = SND.upT; for (const k of ['v', 'k', 'thr', 'slip', 'deep', 'brake', 'h', 'lift', 'alt', 'burn', 'climb', 'dig', 'vy', 'fuel']) if (!(s[k] >= -1e6)) s[k] = 0; }
+  if (id) { sndWant(want, id, s, talk); if (id === 'bus') { if (s.v > 3) SND.stop = 1; else if (SND.stop && s.v < 0.5) { SND.stop = 0; noise(0, 0.5, 0.07, 3600, 'bandpass', engBus); noise(0.05, 0.25, 0.04, 6000, 'highpass', engBus); } } }   // "tssh!"
+  if (s && s.h > 1.5) sndWant(want, 'wind', { a: sndCl(s.h / 45) * 0.55 + s.k * 0.4 }, 1);
+  const T = playing && !C && W && W.id === 'city' && W.train; if (T && id !== 'train' && !cine && Math.abs(T.v) > 0.4) { const d = Math.hypot(Math.max(0, Math.abs(PL.x - T.x + 7 * T.dir) - 8), PL.z - PLACE.trainZ), k = sndCl(1 - d / 34); if (k > 0) sndWant(want, 'train', { v: Math.abs(T.v), k: sndCl(Math.abs(T.v) / RAIL.top), thr: 0.2, brake: 0, up: 0 }, k * k * 0.6 * talk); }   // the train goes by
+  if (id === 'train' && !C) { const at = railAtStop(W.train.x); if (at && SND.atStop === false && s.v > 3) { note(740, 0, 0.16, 'triangle', 0.07, 755, engBus); note(932, 0, 0.16, 'triangle', 0.05, null, engBus); note(740, 0.24, 0.5, 'triangle', 0.07, 755, engBus); note(932, 0.24, 0.5, 'triangle', 0.05, null, engBus); } SND.atStop = at; }   // toot-tooooot: into a station
+  if (id === 'submarine' && s.deep > 0.3) { if ((SND.pingT -= dt) <= 0) { SND.pingT = 4.2; note(1245, 0, 1.5, 'sine', 0.1, 1235, engBus); note(1245, 0.55, 1.2, 'sine', 0.035, 1235, engBus); } } else SND.pingT = 0.6;   // ping... (ping)
+  // the places
+  SND.hush = playing && !!W && W.id === 'city' && ncSleep && !SND.land;
+  if (playing && !C && W && PL && !cine) { const sk = sndLand() + '|' + ncSleep; if (sk !== SND.sk) { SND.sk = sk; if (W.id === 'city') setSong(sceneSong()); } const out = W.id === 'city'; if (out) { if (frameN % 15 === 0 || SND.wd === undefined) SND.wd = SND.land === 'harbor' || PL.boating ? sndCl(1 + (waterD(PL.x, PL.z) + 4) / 45) : 0; sndWant(want, 'waves', null, SND.wd * (id ? 0.45 : 1)); if (SND.land === 'snow') sndWant(want, 'snowwind', null, id ? 0.4 : 1); if (isNight() && SND.land !== 'snow') sndWant(want, 'crickets', null, (SND.hush ? 1 : 0.45) * (id ? 0.4 : 1)); } sndPlaces(dt, id); }
+  // steer what sounds, fade what does not, and take down what has been silent for three seconds
+  for (const k in want) { let V = SND.live[k]; const D = SND_V[k]; if (!V) { V = SND.live[k] = sndKit(k, D.amb ? ambBus : engBus); D.build(V); SND.made += V.n; } V.idle = 0; const l = D.run(V, want[k].s, sndP) * D.lv * want[k].k; V.lv = l; sndP(V.out.gain, l, D.amb ? 0.5 : D.wind ? 0.3 : 0.09); }
+  for (const k in SND.live) if (!want[k]) { const V = SND.live[k], D = SND_V[k]; V.lv = 0; sndP(V.out.gain, 0, D.amb ? 0.35 : 0.1); if ((V.idle += dt) > 3) sndDrop(V); }
+  // one honest mix: the machines duck the music, ten o'clock turns everything down, under water the music is far away
+  SND.lvl += ((id ? 1 : 0) - SND.lvl) * Math.min(1, dt * 3); const wet = id === 'submarine' ? s.deep : 0;
+  sndP(engBus.gain, SND.hush ? 0.5 : 1, 0.4); sndP(ambBus.gain, playing && !C ? 1 : 0, 0.15); sndP(musicBus.gain, MUSIC_VOL * (1 - 0.3 * SND.lvl) * (SND.hush ? 0.62 : 1) * (mode === 'pause' ? 0.6 : 1), 0.4); sndP(musicLP.frequency, wet > 0.3 ? 560 : SND.hush ? 2600 : 19000, 0.25);
+}
+document.addEventListener('visibilitychange', () => { if (!actx) return; try { const q = document.hidden ? actx.suspend() : actx.resume(); if (q && q.catch) q.catch(() => {}); } catch (_) {} });   // another tab, or the iPad put down: no engine drones on by itself
+for (const t of ['touchend', 'pointerup']) addEventListener(t, () => { if (actx && actx.state !== 'running') wakeAudio(); }, true);   // a finger LIFTED is what iPad Safari counts as permission to sound again after a call or a lock (needs a real iPad)
+// ---------- numbers for the gates (p16: __rc.snd) ----------
+function sndMeter() { if (!sndAn) return [0, 0]; const b = SND.buf || (SND.buf = new Float32Array(sndAn.fftSize)); sndAn.getFloatTimeDomainData(b); let q = 0, m = 0; for (let i = 0; i < b.length; i++) { q += b[i] * b[i]; m = Math.max(m, Math.abs(b[i])); } return [Math.sqrt(q / b.length), m]; }
+function sndTell() {
+  const V = SND.eng && SND.live[SND.eng], m = sndMeter(), by = {}; let n = 0; for (const k in SND.live) { n += SND.live[k].n; by[k] = SND.live[k].n; }
+  return { on: !!actx && actx.state === 'running', engine: SND.eng, engHz: V && V.hz ? V.hz.value : 0, engGain: V ? V.out.gain.value : 0, rms: m[0], peak: m[1], song, land: SND.land, hush: SND.hush, voices: n, by, made: SND.made, engBus: engBus ? engBus.gain.value : 0, music: musicBus ? musicBus.gain.value : 0, check: SND.chk ? SND.chk.name : null };
+}
+// ---------- 👂 the sound check: every machine for two seconds, every land's song for five, its name on the screen. ?soundcheck in the address, or __rcDebug.soundCheck() ----------
+const SND_CHECK = [['🚗', 'The car', 'car', { boost: 1, slip: 1 }], ['🚌', 'The bus', 'bus'], ['🚒', 'The fire truck + hose', 'truck', { hose: 1 }], ['🚜', 'The digger', 'digger', { dig: 1 }], ['🚂', 'The Star Train', 'train'], ['🛶', 'The paddle boat', 'paddle'], ['🚤', 'The speedboat', 'speedboat'], ['🟡', 'The Yellow Submarine', 'submarine'],
+  ['🚁', 'The Whirly Duster', 'heli'], ['🎈', 'The balloon', 'balloon'], ['🚀', 'The rocket', 'rocket'], ['🔥', 'The jet boots', 'boots'], ['🛷', 'The snowmobile', 'snowmobile'], ['🔔', 'The sled', 'sled'], ['🟣', 'The jelly sled', 'jellysled'],
+  ...['city', 'harbor', 'gloop', 'snow', 'lullaby', 'harbornight', 'gloopnight', 'snownight'].map(k => ['🎵', 'Song: ' + SONGS[k].name, null, k])];
+const SND_TOP = { car: 15, bus: 9.5, truck: 11, digger: 7.5, train: 19, paddle: 10, speedboat: 22, submarine: 13, heli: 15, balloon: 9, rocket: 36, boots: 5, snowmobile: 19, sled: 15, jellysled: 15 };
+function sndCheck(from = 0) {
+  wakeAudio(); let e = $('sndchk'); if (!e) { e = document.createElement('div'); e.id = 'sndchk'; e.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(20,28,60,.82);color:#fff;font:700 44px/1.35 ui-rounded,"Arial Rounded MT Bold",sans-serif;text-align:center;touch-action:none;cursor:pointer'; document.body.appendChild(e);
+    for (const t of ['mousedown', 'touchstart', 'touchend', 'pointerdown']) e.addEventListener(t, v => v.stopPropagation()); e.addEventListener('click', v => { v.stopPropagation(); wakeAudio(); if (SND.chk && SND.chk.i < 0) sndCheckGo(0); else if (SND.chk) sndCheckGo(SND.chk.i + 1); }); }
+  SND.chk = { i: from - 1, t: 0, name: null, song: null, was: song }; e.style.display = 'flex';
+  if (from < 0) { SND.chk.i = -1; e.innerHTML = '👂<br>SOUND CHECK<br><span style="font-size:24px">Turn the sound up and tap. Tap again to skip on.</span>'; } else sndCheckGo(from); return SND_CHECK.length;
+}
+function sndCheckGo(i) {
+  const C = SND.chk, r = SND_CHECK[i], e = $('sndchk'); if (!r) { const w = C.was; SND.chk = null; e.style.display = 'none'; setSong(mode === 'play' ? sceneSong() : w || 'city'); return; }
+  C.i = i; C.t = 0; C.name = r[1]; C.song = r[2] ? null : r[3]; setSong(C.song); if (C.song) { const b = SONGS[C.song].bars.findIndex(q => q.f === 'C'); songPos = Math.max(0, b) * SONGS[C.song].spb; }   // from its chorus
+  e.innerHTML = '<span style="font-size:110px;line-height:1.2">' + r[0] + '</span>' + r[1] + '<br><span style="font-size:22px;opacity:.8">' + (i + 1) + ' of ' + SND_CHECK.length + ' · tap = next</span>';
+}
+function sndCheckStep(dt) {   // a make-believe ride: at rest, away, flat out, and down again
+  const C = SND.chk; if (C.i < 0) return null; C.t += Math.min(dt, 0.05); const r = SND_CHECK[C.i], D = r[2] ? 2.4 : 5; if (C.t > D) { sndCheckGo(C.i + 1); return null; } if (!r[2]) return null;
+  const x = C.t / D, k = x < 0.15 ? 0 : x < 0.7 ? (x - 0.15) / 0.55 : Math.max(0, 1 - (x - 0.7) / 0.3), thr = x > 0.12 && x < 0.72 ? 1 : 0, o = r[3] || {};
+  return { id: r[2], v: k * SND_TOP[r[2]], k, thr, air: false, slip: o.slip && x > 0.7 && x < 0.9 ? 6 : 0, boost: !!o.boost && x > 0.45 && x < 0.7, hose: !!o.hose && x > 0.45, dig: o.dig && x > 0.4 && x < 0.85 ? 1.1 * (0.85 - x) / 0.45 : 0, deep: x > 0.35 ? 1 : 0, brake: x > 0.8 ? 1 : 0, lift: thr ? 7 : -5, alt: 5, burn: thr, climb: k, vy: thr * 5, fuel: 1 - x, h: 0 };
+}
+if (/[?&]soundcheck/.test(location.search)) setTimeout(() => sndCheck(-1), 400);
 // ======================= CAMERA (smooth 3rd-person follow; drag to turn it) =======================
 const cam = { yaw: Math.PI, pitch: 0.42, dist: 9.5, tx: 0, ty: 0, tz: 0, manualT: 0, rush: 0 };
 // 🎥 Ben's idea: change the camera! Tap 🎥 (or press V) to switch views; the mouse wheel zooms too.
@@ -6605,7 +7124,7 @@ function getObjective() {
   else if (S.crown === 1) { L = { scene: 'city', x: -8, z: -13, label: '👑 King Gloop' }; hint = 'Bring the crown back to King Gloop on the park bench!'; }
   else if (S.job) { L = jobLoc(); hint = JOB(S.job).text; }
   else { const f = FOCUS && TASKS.find(q => q.id === FOCUS && S.tasks[q.id] !== 2 && locOf(q.at));   // 🧭 the task Ben tapped in the list
-    const land = !f && landAt(p[0], p[1]), o = f ? null : W.id === 'city' && firstGoal() || (land && land.todo());   // then the first minute's offers (r16), then what there is to do in the land he stands in
+    const land = !f && landAt(p[0], p[1]), o = f ? null : W.id === 'city' && firstGoal() || seGoal(p, land) || (land && land.todo());   /* ⭐ the Star Engines lead, and their start is the city's default (r21) */   // then the first minute's offers (r16), then what there is to do in the land he stands in
     const t = f || (!o && !wildAt(p[0], p[1]) && TASKS.find(q => !q.land && S.tasks[q.id] !== 2 && locOf(q.at)));
     if (o) { L = Object.assign({ scene: 'city' }, o); hint = o.hint; } else if (t) { L = locOf(t.at); hint = t.icon + ' ' + t.text; } else { L = nearestTodo(p[0], p[1]); if (L) hint = L.hint; } }
   if (!L) return null;
@@ -6668,6 +7187,7 @@ function drawMiniBase() {
     g.fillStyle = '#' + new THREE.Color(r.col || 0xcccccc).getHexString(); const [X, Y] = P(r.x0, r.z0), w = (r.x1 - r.x0) * v.s, h = (r.z1 - r.z0) * v.s;
     if (r.round) { g.beginPath(); g.ellipse(X + w / 2, Y + h / 2, w / 2, h / 2, 0, 0, 7); g.fill(); } else g.fillRect(X, Y, Math.max(1.5, w), Math.max(1.5, h));
   });
+  if (W.id === 'city') seMiniEdges(g);   // ⭐ the other lands, named at the edges (r21, D22)
 }
 function drawMini(o) {
   if (W.id === 'city' && PL.x < WEST_MAP_X) return westMini(o);   // out west the map scrolls with Robo (r20-map)
@@ -6841,7 +7361,7 @@ function frame(dt) {
   if (mode === 'play') { stepTop(dt); stepFirst(); stepHarborLife(dt); stepFarCity(); }
   if (mode === 'play' && ++hudN % 4 === 0) hud();
   if (mode === 'play' && frameN % 600 === 0 && !cine) saveGame();
-  musicTick();
+  sndStep(dt); musicTick();
   renderer.render(scene, camera);
 }
 function loop(now) {
@@ -6926,6 +7446,8 @@ requestAnimationFrame(loop);
     def('trainDir', () => W.train.dir, 0); def('boings', () => S.glBoings || 0, 0); def('sledding', () => !!GL.sled, false);
     // cycle 6, the Snow Town lane (r19):
     def('snowmobile', () => !!SN.mo.on, false); def('snowAir', () => S.snBestAir || 0, 0); def('snowBall', () => SN.ball.r, 0); def('snowMan', () => S.flags.snMan || 0, 0); def('snowSled', () => !!SN.sled, false); def('snowHits', () => S.snHits || 0, 0);
+    def('snd', () => sndTell(), null);                         // cycle 8, sound (r22): { on engine engHz engGain rms peak song land hush voices by ... }
+    def('se', () => { const g = seGoal(outXZ(), landAt(outXZ()[0], outXZ()[1])); return { on: S.flags.seOn || 0, got: S.flags.seGot || 0, n: seCount(), goal: g ? g.label : null, hint: g ? g.hint : null, mech: SE.m.hits, fall: SE.m.fall, bub: S.flags.seBub || 0, fin: SE.fin ? SE.fin.ph : null, burp: SE.bt }; }, null);   // cycle 8, the story lane (r21)
     window.__rc = rc;
 
     window.__rcDebug = {
@@ -6935,6 +7457,8 @@ requestAnimationFrame(loop);
       scene(id, at) { try { if (mode !== 'play') return 'not in play'; if (id !== 'city' && id !== 'station' && !INTERIOR[id]) return 'no such place'; loadScene(id, at || null); return true; } catch (e) { return String(e); } },
       /** hold the day clock at t (0..1; 0.5 = noon, 0.9 = night); freezeTime(null) lets it run again */
       freezeTime(t) { try { frozen = t === null || t === undefined ? null : Math.max(0, Math.min(0.999, +t)); if (frozen !== null) { S.time = frozen; updateLights(true); } return true; } catch (e) { return String(e); } },
+      /** 👂 play every machine's voice and every land's song in turn, with its name on screen (also ?soundcheck in the address); from = which row to start at */
+      soundCheck(from) { try { return sndCheck(from || 0); } catch (e) { return String(e); } },
       /** hide the HUD, prompts and touch pad for a clean picture; hideHud(false) brings them back */
       hideHud(on) { try { document.body.classList.toggle('rc-nohud', on !== false); return true; } catch (e) { return String(e); } },
     };
