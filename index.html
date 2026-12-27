@@ -21,11 +21,15 @@
   .hb:active { transform: translateY(2px); }
   #hintBtn { background: linear-gradient(#4dd0e1, #00838f); }
   #minimap { width: 150px; height: 150px; border-radius: 18px; border: 3px solid rgba(255,255,255,.7); background: rgba(10,30,20,.45); }
-  #compass { top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); text-align: center; font-size: 17px; }
-  #arrow { width: 46px; height: 46px; margin: 0 auto; font-size: 40px; line-height: 46px; color: #ffeb3b; transition: transform .1s; }
+  /* one slot at the top centre, one message at a time: a shout (#msg), else a tip (#tip), else where to go (#goal). p14 stepTop decides; body[data-top] says which */
+  #top { top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 6px; width: max-content; max-width: min(46vw, 600px); }
+  #compass { display: flex; align-items: center; gap: 6px; font-size: 18px; white-space: nowrap; }
+  #arrow { flex: none; width: 38px; height: 38px; font-size: 29px; line-height: 38px; text-align: center; color: #ffeb3b; background: rgba(20,30,80,.72); border-radius: 50%; transition: transform .1s; }
+  body[data-top=tip] #goal, body[data-top=msg] #goal, body[data-top=msg] #tip, body[data-top=goal] #tip, body[data-top=goal] #msg, body[data-top=tip] #msg { display: none; }
   #prompt { left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 22px; text-align: center; }
-  #msg { left: 0; right: 0; top: 24%; text-align: center; font-size: clamp(30px, 6vw, 52px); font-weight: bold; color: #ffeb3b; transition: opacity .3s; opacity: 0; }
-  #tip { left: 50%; transform: translateX(-50%); top: calc(104px + env(safe-area-inset-top)); width: min(80vw, 640px); text-align: center; font-size: 21px; color: #e0f7ff; transition: opacity .3s; opacity: 0; background: rgba(0,40,60,.6); border-radius: 18px; padding: 6px 12px; }
+  #msg { text-align: center; font-size: clamp(24px, 3.3vw, 40px); line-height: 1.05; font-weight: bold; color: #ffeb3b; text-shadow: 0 3px 0 #b34700, 0 0 10px rgba(0,0,0,.6); animation: pop .22s ease-out; }
+  @keyframes pop { from { transform: scale(.5); } 70% { transform: scale(1.12); } to { transform: scale(1); } }
+  #tip { text-align: center; font-size: 18px; line-height: 1.2; color: #e0f7ff; background: rgba(0,40,60,.78); border-radius: 18px; padding: 5px 12px; }
   #dlg { left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); width: min(92vw, 720px); background: rgba(255,255,255,.96); color: #222; border: 4px solid #1e88e5; border-radius: 22px; padding: 12px 18px; display: flex; gap: 14px; align-items: center; pointer-events: auto; text-shadow: none; z-index: 30; }
   #dlgIcon { font-size: 52px; }
   #dlgWho { font-weight: bold; color: #1565c0; font-size: 20px; }
@@ -73,6 +77,7 @@
   .ph .pi { font-size: 40px; background: linear-gradient(#81d4fa, #c5e1a5); border-radius: 8px; padding: 6px 0; }
   .ph .pn { font-size: 13px; font-weight: bold; margin-top: 4px; }
   .ph.no .pi { background: #9e9e9e; filter: grayscale(1); opacity: .5; }
+  .touch #top { max-width: 42vw; }
   .touch #topR { top: calc(56px + env(safe-area-inset-top)); }
   .touch #dlg { bottom: calc(190px + env(safe-area-inset-bottom)); width: min(78vw, 640px); }
   .touch #prompt { bottom: calc(176px + env(safe-area-inset-bottom)); }
@@ -86,14 +91,12 @@
   <div class="pill"><span id="bucks">💵 0</span> &nbsp;<span id="clock">☀️</span></div>
   <div class="pill" id="track"></div>
 </div>
-<div id="compass" class="ui" hidden><div id="arrow">⬆</div><div id="goal" class="pill"></div></div>
+<div id="top" class="ui"><div id="compass" hidden><div id="arrow">⬆</div><div id="goal" class="pill"></div></div><div id="msg"></div><div id="tip"></div></div>
 <div id="topR" class="ui" hidden>
   <div class="row"><button class="hb" id="hintBtn">💡 Dusty</button><button class="hb" id="logBtn">📜</button><button class="hb" id="albumBtn">📸</button><button class="hb" id="viewBtn">🎥</button><button class="hb" id="pauseBtn">⏸️</button></div>
   <canvas id="minimap" width="150" height="150"></canvas>
 </div>
 <div id="prompt" class="ui pill" hidden></div>
-<div id="msg" class="ui"></div>
-<div id="tip" class="ui"></div>
 <div id="dlg" class="ui" hidden><div id="dlgIcon">🧹</div><div style="flex:1"><div id="dlgWho"></div><div id="dlgText"></div><div id="dlgNext">▶ TALK / tap</div></div></div>
 <div id="panel" hidden><div id="panTop"><div id="panTitle"></div><button id="panClose">✖ DONE</button></div><div id="panText"></div><div id="panGrid"></div></div>
 <div id="flash"></div>
@@ -154,12 +157,12 @@ function readSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) 
 let S = freshSave();
 function saveGame() {
   if (JB || mode === 'title') return;
-  if (PL && W) { if (PL.driving) noteCar(); else if (PL.riding || PL.boating) noteRide(); else if (W.id === 'city') { S.x = PL.x; S.z = PL.z; S.face = PL.face; } }
+  if (PL && W) { if (PL.driving) noteCar(); else if (PL.riding || PL.boating) noteRide(); else if (W.id === 'city') { S.swim = null; S.x = PL.x; S.z = PL.z; S.face = PL.face; } }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) {}
 }
 function checkTrophies() {
   if (SHOPS.every(s => S.visited[s.id])) trophy('roboCityShops');
-  if (TASKS.every(t => S.tasks[t.id] === 2)) trophy('roboCityJobs');
+  if (TASKS.every(t => t.land || S.tasks[t.id] === 2)) trophy('roboCityJobs');
   if (S.pet) trophy('roboCityPet');
   if (carMaxed()) trophy('roboCityCar');
   if (PHOTOS.every(p => S.photos[p.id])) trophy('roboCityPhotos');
@@ -804,7 +807,8 @@ const SHOPS = [
   { id: 'furniture', icon: '🛋️', name: 'Furniture Store', x: -48, z: 48, w: 12, d: 10, door: 'n', col: 0xc5e1a5, roof: 0x8d6e63, h: 6 },
   { id: 'home', icon: '🏠', name: 'Robo & Dusty\'s House', x: 48, z: 48, w: 12, d: 10, door: 'n', col: 0xfff3e0, roof: 0x1e88e5, h: 6 },
 ];
-const SHOP = id => SHOPS.find(s => s.id === id);
+const LAND_SHOPS = [];   // shops you can go inside in the other lands: rows like SHOPS (with land: id), drawn by the land's own part
+const SHOP = id => SHOPS.find(s => s.id === id) || LAND_SHOPS.find(s => s.id === id);
 // friends' houses (mail + pizza deliveries)
 const HOUSES = [
   { x: -24, z: -48, door: 's', who: 'robo2', col: 0xa5d6a7, roof: 0x2e7d32 }, { x: 24, z: -48, door: 's', who: 'pink', col: 0xf8bbd0, roof: 0xd81b60 },
@@ -959,6 +963,12 @@ TASKS.push(
   { id: 'stars', icon: '⭐', name: 'Space Stars', text: 'Collect 8 space stars around Star Station for Mega Saucer.', pay: 10, at: 'stars' },
   { id: 'satellite', icon: '📡', name: 'Fix the Satellite', text: 'Help Mega Saucer fix the wobbly satellite at Star Station.', pay: 8, at: 'satellite' },
 );
+// 🌍 LANDS: every land beyond the old city says where it is and what there is to do there (D15). The compass asks the land Robo stands in.
+// A land: { id, name, icon, x, z, r, inside(x, z) (optional, instead of the circle), todo() -> { x, z, label, hint } or null }.
+// A land's own tasks are rows pushed onto TASKS from the land's part, with land: id and at: { x, z, label }.
+const LANDS = [];
+function addLand(L) { const i = LANDS.findIndex(q => q.id === L.id); if (i >= 0) LANDS[i] = L; else LANDS.push(L); return L; }
+function landAt(x, z) { for (const L of LANDS) if (L.inside ? L.inside(x, z) : Math.hypot(x - L.x, z - L.z) < L.r) return L; return null; }
 // 📍 handy places in the big outdoor world
 const PLACE = {
   pad: [-34, 80], balloon: [30, 82], lakeDock: [76, 0], lake: { x: 102, z: 0, rx: 25, rz: 32 }, carnival: [-96, 0], ferris: [-102, -16],
@@ -1589,6 +1599,7 @@ function terrainH(x, z) {
     const d = Math.hypot(x - m.x, z - m.z) / m.R;
     if (d < 1) { const k = 1 - d, s = k * k * (3 - 2 * k); h = Math.max(h, Math.min(m.H * s * (1 + 0.04 * Math.sin(x * 0.3) * Math.sin(z * 0.27) * (1 - s)), m.H * 0.965)); }
   }
+  if (x < -132) return glTerrain(x, z, h);   // 🟣 west of the city: the cutting, the open country and Gloop Land (r15)
   const L = PLACE.lake, e = ((x - L.x) / L.rx) ** 2 + ((z - L.z) / L.rz) ** 2;
   if (e < 1) h = Math.min(h, -2.4 * (1 - e) - 0.25);
   if (x <= 132) { const ex = Math.max(0, -x - 132, z - 86, -168 - z); if (ex > 0) h = Math.max(h, ex * 1.1 + Math.sin(x * 0.2) * Math.cos(z * 0.17) * Math.min(ex, 3)); return h; }
@@ -1894,6 +1905,7 @@ function buildCity() {
   for (let i = 0; i < 8; i++) { const b = makeBird(); addG(b); W.birds.push({ m: b, cx: (i % 4) * 30 - 45, cz: Math.floor(i / 4) * 40 - 20, r: 6 + i, h: 9 + (i % 3) * 3, a: i, sp: 0.5 + (i % 3) * 0.15 }); }
   W.bounds = [-148, SEA.x1 + 4, -175, SEA.z1 + 4];   // the city, and east of it the bay (pushOut keeps the old south and north edges)
   harborBuild();   // 🌴 Sunny Harbor Bay, in pieces that show by distance (r11, r12)
+  gloopBuild();   // 🟣 the line west and Gloop Land (r15)
   W.spawn = [48, 40.5, 0];
   bakeStatic(); compactCity();
   addG(new THREE.Points(new THREE.BufferGeometry().setFromPoints(lamps.map(([x, z]) => new THREE.Vector3(x, 3.95, z))), haloM));   // every lamp's halo in one draw
@@ -2371,7 +2383,7 @@ function room(w, d, wallCol, floorCol, o = {}) {   // the shell every room share
   W.exitT = thing('exit', 0, hd - 0.4, { talk: true, r: 1.6, what: '🚪 Go back outside', fn: () => exitShop() });
   W.bounds = [-hw, hw, -hd, hd + 0.2]; W.spawn = [0, hd - 2.2, Math.PI]; W.room = { w, d };
   W.mini.push({ x0: -hw, x1: hw, z0: -hd, z1: hd, col: floorCol });
-  const sg = makeLabel(o.title || '', { w: 768, h: 128, size: 56, sx: Math.min(w * 0.7, 8), bg: 'rgba(255,255,255,.9)', col: '#5d4037', noStroke: true }); sg.position.set(0, H - 0.6, -hd + 0.2); addG(sg);
+  const sg = makeLabel(o.title || '', { w: 768, h: 128, size: 56, sx: Math.min(w * 0.7, 8), bg: 'rgba(255,255,255,.9)', col: '#5d4037', noStroke: true }); sg.position.set(0, H - 0.95, -hd + 0.2); addG(sg);
 }
 function roomDress(id, hw, hd, H) {   // flat, walk-over character for a room (nothing here is solid or moves a counter, station or door)
   const pyr = GEO.a_pyr || (GEO.a_pyr = new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4)), B = (x0, x1, z0, z1, y0, y1, c) => box(x0, x1, z0, z1, y0, y1, C(c));
@@ -2720,7 +2732,7 @@ let PL = null, dusty = null, roboMesh = null, dustyMesh = null, petO = null;
 const isNight = () => S.time > 0.77 || S.time < 0.22;
 function loadScene(id, at, preview) {
   const kit = !!(PL && PL.kitten); if (PL && PL.cartM && id !== 'grocery') dropCart();
-  if (id === 'city') buildCity(); else if (id === 'station') buildStation(); else { newWorld(id); INTERIOR[id](); bakeStatic(); }
+  if (id === 'city') { buildCity(); SHOP('home').doorT.r = 1.35; } else if (id === 'station') buildStation(); else { newWorld(id); INTERIOR[id](); bakeStatic(); }
   let sp = at || W.spawn;
   if (!at && id === 'city' && S.x !== null && !preview) sp = [S.x, S.z, S.face];
   PL = { x: sp[0], y: 0, z: sp[1], vx: 0, vy: 0, vz: 0, face: sp[2], ground: true, coy: 0, jb: 0, trail: [], walk: 0, driving: false, boating: false, sp: 0, carry: null, turboT: 0, hold: 0 };
@@ -2776,17 +2788,17 @@ function doneTask(id) {
   if (S.tasks[id] === 2) return;
   const t = TASK(id); S.tasks[id] = 2; sfx.task(); addBucks(t.pay); roboCheer(1);
   showMsg('✅ ' + t.icon + ' ' + t.name + '!', 2.4);
-  const n = TASKS.filter(q => S.tasks[q.id] === 2).length;
-  setTimeout(() => { if (mode === 'play') showTip('📜 Task done! ' + n + ' of ' + TASKS.length + '. +' + t.pay + ' Robo Bucks!', 4); }, 1300);
+  const set = TASKS.filter(q => q.land === t.land), n = set.filter(q => S.tasks[q.id] === 2).length, L = LANDS.find(q => q.id === t.land);   // each land counts its own; the credits are for the city's
+  setTimeout(() => { if (mode === 'play') showTip((L ? L.icon + ' ' + L.name + ' task' : '📜 Task') + ' done! ' + n + ' of ' + set.length + '. +' + t.pay + ' Robo Bucks!', 4); }, 1300);
   checkTrophies(); saveGame();
-  if (n === TASKS.length) setTimeout(showCredits, 3500);
+  if (!t.land && n === set.length) setTimeout(showCredits, 3500);
 }
 const jobHas = k => !!S.job && S.jobLeft.includes(k);
 function startJob(id) {
   const j = JOB(id); S.job = id;
   const pick = (n, max) => { const a = []; while (a.length < n) { const r = Math.floor(Math.random() * max); if (!a.includes(r)) a.push(r); } return a; };
   S.jobLeft = { mail: ['bag'].concat(pick(3, 8).map(i => 'box:' + i)), pizza: ['pick'].concat(pick(2, 8).map(i => 'box:' + i)), grocer: [0, 1, 2, 3].map(i => 'shelf:' + i),
-    pethelp: [0, 1, 2, 3].map(i => 'bowl:' + i), firefighter: ['wash:0', 'wash:1', 'wash:2', 'spray'], garden: [0, 1, 2, 3, 4].map(i => 'bed:' + i), server: ['cust:0', 'cust:1', 'cust:2'] }[id];
+    pethelp: [0, 1, 2, 3].map(i => 'bowl:' + i), firefighter: ['wash:0', 'wash:1', 'wash:2', 'spray'], garden: [0, 1, 2, 3, 4].map(i => 'bed:' + i), server: ['cust:0', 'cust:1', 'cust:2'] }[id] || j.start(pick);   // a land's own job brings its own steps (start), arrow (loc), boss and task
   if (id === 'garden') for (let i = 0; i < 5; i++) S.flags['wet' + i] = 0;
   if (id === 'grocer' && W.shelfT) W.shelfT.forEach(t => t.box.visible = false);
   if (id === 'pethelp' && W.bowlT) W.bowlT.forEach(t => t.food.visible = false);
@@ -2805,8 +2817,8 @@ function finishJob() {
   S.jobs[id] = (S.jobs[id] || 0) + 1; S.job = null; S.jobLeft = []; S.jobDone++;
   addBucks(p, '(' + j.name + ' pay)'); setRoboLook();
   const up = jobLv(id) > before;
-  openDlg([{ who: 'mayor', text: `Great work, ${j.name} Robo! Here's your pay: ${p} Robo Bucks.` + (up ? ` And you leveled up: ${'⭐'.repeat(jobLv(id))}! Now this job pays ${jobPay(id)}!` : ' Do it again any time at the Job Board!') }], () => {
-    doneTask('job'); if (id === 'mail') doneTask('mailday');
+  openDlg([{ who: j.boss || 'mayor', text: `Great work, ${j.name} Robo! Here's your pay: ${p} Robo Bucks.` + (up ? ` And you leveled up: ${'⭐'.repeat(jobLv(id))}! Now this job pays ${jobPay(id)}!` : ' ' + (j.again || 'Do it again any time at the Job Board!')) }], () => {
+    doneTask('job'); if (id === 'mail') doneTask('mailday'); if (j.task) setTimeout(() => doneTask(j.task), S.tasks.job === 2 && S.jobDone > 1 ? 0 : 2600);
   });
   checkTrophies();
 }
@@ -3487,7 +3499,8 @@ function stepPlayer(inp) {
   if (p.jb > 0 && p.coy > 0) { p.vy = JUMP_V; p.jb = 0; p.coy = 0; p.ground = false; sfx.jump(); }
   p.vy -= (p.vy > 0 && !inp.jump ? GRAV * 2 : GRAV) * gm * DT; if (p.vy < -26 * gm) p.vy = -26 * gm;
   const oy = p.y;
-  p.x += p.vx * DT; p.z += p.vz * DT;
+  const onD = W.id === 'city' && p.y > 0.1 && p.y < 1.2 && onDock(p.x, p.z), dx0 = p.x, dz0 = p.z; p.x += p.vx * DT; p.z += p.vz * DT;
+  if (onD && !onDock(p.x, p.z) && waterD(p.x, p.z) > -1.6) { if (onDock(p.x, dz0)) p.z = dz0; else if (onDock(dx0, p.z)) p.x = dx0; else { p.x = dx0; p.z = dz0; } }   // B17: the edge of a dock stops him; it does not send him back to the shore
   pushOut(p, ROBO_R, p.y, ROBO_H);
   if (W.id === 'city' && !onDock(p.x, p.z)) for (let i = 0; i < 2; i++) { const wd = waterD(p.x, p.z); if (wd <= -1.6) break; const [gx, gz] = waterN(p.x, p.z); p.x -= gx * (wd + 1.601); p.z -= gz * (wd + 1.601); }   // the edge of the water as it is drawn (B9): lake, channel and sea alike
   for (const c of W.cars) bumpFrom(p, c.x, c.z, c.truck ? 2.7 : 1.9, c.lent ? null : c);
@@ -3577,7 +3590,7 @@ function stepTraffic(dt) {
 const mailGlowM = CG(0x40c4ff, 0.81);   // one glowing-mailbox material (it used to make a new one every frame of a mail shift, for ever)
 function stepWorld(dt) {
   const p = PL; W.t += dt;
-  if (W.id === 'city') { stepRegions(); stepHarbor(dt);
+  if (W.id === 'city') { stepRegions(); stepHarbor(dt); stepGloop(dt);
     S.time = (S.time + dt / DAY_SECS) % 1; if (frameN % 30 === 0) updateLights();
     stepTraffic(dt); fountainFx(dt);
     if (W.ducks) W.ducks.forEach((d, i) => { const a = W.t * 0.4 - i * 0.35; d.position.set(-25 + Math.cos(a) * 1.8, 0.12, -25 + Math.sin(a) * 1.8); d.rotation.y = -a; });
@@ -4124,11 +4137,11 @@ function offFerris(p, r, y) {   // the big wheel turns in the air where no wall 
   if (ax > 0 && az > 0) { if (az < ax) p.z += (Math.sign(dz) || 1) * az; else p.x += (Math.sign(dx) || 1) * ax; }
 }
 function freeNear(x, z) {   // the nearest place on the ground where Robo can stand
-  for (let r = 0; r < 60; r += r < 6 ? 1 : 2) for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, qx = Math.max(-140, Math.min(x > 150 ? SEA.x1 : 140, x + Math.sin(a) * r)), qz = Math.max(-168, Math.min(x > 150 ? SEA.z1 : 92, z + Math.cos(a) * r)), y = canStand(qx, qz, terrainH(qx, qz)); if (y !== null) return { x: qx, y, z: qz }; }
+  for (let r = 0; r < 60; r += r < 6 ? 1 : 2) for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, qx = Math.max(W.id === 'city' ? -544 : -140, Math.min(x > 150 ? SEA.x1 : 140, x + Math.sin(a) * r)), qz = Math.max(-168, Math.min(x > 150 ? SEA.z1 : 92, z + Math.cos(a) * r)), y = canStand(qx, qz, terrainH(qx, qz)); if (y !== null) return { x: qx, y, z: qz }; }
   if (x > 150) return { x: 300, y: 0.45, z: -8 };   // out in the bay: the town pier at Sunny Harbor
   return { x: W.spawn[0], y: groundAt(W.spawn[0], W.spawn[1]), z: W.spawn[1] };
 }
-function noteRide() { const e = freeNear(PL.x, PL.z); S.x = e.x; S.z = e.z; S.face = PL.face; }   // saveGame calls this: a reload finds Robo standing on the ground below
+function noteRide() { const e = freeNear(PL.x, PL.z); S.x = e.x; S.z = e.z; S.face = PL.face; S.swim = PL.riding === 'swim' ? [PL.x, PL.z] : null; }   // saveGame calls this: a reload finds Robo standing on the ground below
 // ---- 🎈 the balloon ----
 function parkBalloon(x, y, z, face) {
   const B = W.bal, home = Math.hypot(x - PLACE.balloon[0], z - PLACE.balloon[1]) < 0.5; Object.assign(B, { x, y, z, face, st: home ? 'home' : 'parked', awayT: 0, vy: 0, burn: 0 });
@@ -4253,7 +4266,7 @@ function stepChute(inp, busy) {
   const k = Math.min(1, DT * 2.2); p.vx += (mx * 9 - p.vx) * k; p.vz += (mz * 9 - p.vz) * k;
   if (mx || mz) { let d = Math.atan2(mx, mz) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 5 * DT); }
   p.x += p.vx * DT; p.z += p.vz * DT; pushOut(p, ROBO_R, p.y, ROBO_H); offFerris(p, 0.5, p.y); 
-  const bx = Math.max(-140, Math.min(140, p.x)) - p.x, bz = Math.max(-168, Math.min(94, p.z)) - p.z, bd = Math.hypot(bx, bz); if (bd > 0) { const k2 = Math.min(1, 60 * DT / bd); p.x += bx * k2; p.z += bz * k2; if (bd > 3) p.y = Math.max(p.y, 30); }   // jumped off beyond the hills: the wind brings him over land first
+  const E1 = p.x > 150, bx = Math.max(-140, Math.min(E1 ? SEA.x1 : 140, p.x)) - p.x, bz = Math.max(E1 ? -104 : -168, Math.min(E1 ? SEA.z1 : 94, p.z)) - p.z, bd = Math.hypot(bx, bz); if (bd > 0) { const k2 = Math.min(1, 60 * DT / bd); p.x += bx * k2; p.z += bz * k2; if (bd > 3) p.y = Math.max(p.y, 30); }   // jumped off beyond the hills: the wind brings him over land first
   p.y += p.vy * DT; p.sp = Math.hypot(p.vx, p.vz); const G = airFloor(p.x, p.z, 0.3, p.y); f.alt = p.y - G.h;
   if (gearM) { f.sway += ((p.vx * Math.cos(cam.yaw) - p.vz * Math.sin(cam.yaw)) * 0.03 - f.sway) * Math.min(1, DT * 3); const s = f.open * (1 + Math.sin(f.open * 3.14) * 0.25); gearM.position.set(p.x, p.y + 1.1, p.z); gearM.rotation.set(-p.vz * 0.025 + Math.sin(W.t * 1.7) * 0.05, 0, p.vx * -0.025 + Math.sin(W.t * 1.3) * 0.05); gearM.scale.set(s, f.open, s); roboMesh.userData.castT = 0.12; }
   if (p.vy <= 0 && p.y <= G.h && bd < 3) {
@@ -4374,14 +4387,17 @@ function miniRides(g, P) {   // the map shows where everything he can drive is s
   if (PL.riding !== 'balloon') put('🎈', W.bal.x, W.bal.z); if (W.heli && PL.riding !== 'heli') put('🚁', W.heli.x, W.heli.z); if (PL.riding !== 'rocket') put('🚀', PLACE.pad[0], PLACE.pad[1]); if (PL.riding !== 'train') put('🚂', Math.max(-140, Math.min(140, W.train.x)), PLACE.trainZ); if (!(PL.car && PL.car.truck)) put('🚒', W.truck.x, W.truck.z); if (!PL.boating) put('🦢', W.boatT.x + 5, W.boatT.z); if (S.car.own && !(PL.car && PL.car.own)) put('🚗', W.carT.x, W.carT.z);
 }
 // ======================= THE TRAIN: it stops at the station, and Robo can drive it =======================
-// The track is a line that goes into the hills at both ends: what goes in at one tunnel comes out of the other (x wraps at ±RAIL.H, every wagon by itself).
+// The track runs from the tunnel east of Sparkle Lake (RAIL.H), through Robo City, out west through a cutting in the hills, across open country
+// (the Snow Town whistle-stop), into GLOOP LAND and on to the far west tunnel (RAIL.W). What goes in at one tunnel comes out of the other (every wagon by itself).
+// W.train.dir = the way the engine faces (+1 east, -1 west): UP drives that way; stopped, LEFT or RIGHT turns the train round.
 // W.train.v = speed (+ is east). It runs by itself, brakes for Robo, and calls at the station; when PL.riding is 'train' stepRail drives it.
-const RAIL = { H: 139, mouth: 131, stop: 20, cars: 4, gap: 5, top: 19, acc: 3.4, own: 9 };
+const RAIL = { H: 139, mouth: 131, W: -566, wm: -558, gstop: -392, snow: -250, stop: 20, cars: 4, gap: 5, top: 19, acc: 3.4, own: 9 };
 let RAIL_KEEP = null;   // where the train was, kept through a shop visit
-const railWrap = x => { const L = RAIL.H * 2; return ((x + RAIL.H) % L + L) % L - RAIL.H; };
+const railWrap = x => { const L = RAIL.H - RAIL.W; return ((x - RAIL.W) % L + L) % L + RAIL.W; };
+const railStops = () => [RAIL.stop, RAIL.gstop], railAtStop = x => railStops().some(s => x > s - 24 && x < s + 6), railTun = x => x > RAIL.mouth - 3.5 || x < RAIL.wm + 3.5;
 function railInit() {
   const T = W.train, z = PLACE.trainZ; if (!T) return; if (mode === 'title') RAIL_KEEP = null;
-  Object.assign(T, { v: RAIL.own, stopT: 0, past: 0, waitT: 0, toot: 0, puffT: 0 }); if (RAIL_KEEP !== null) T.x = RAIL_KEEP; else T.x = -30;
+  Object.assign(T, { v: RAIL.own, dir: 1, stopT: 0, past: 0, waitT: 0, toot: 0, puffT: 0 }); if (RAIL_KEEP !== null) T.x = RAIL_KEEP; else T.x = -30;
   // the rods that go round at the wheels, a cow-catcher and a brass bell for the engine
   const e = T.cars[0], rods = new THREE.Group(); for (const s of [-1, 1]) part('box', C(0xffd54f), s * 1.18, 0, 0, 0.08, 0.14, 3.2, rods); e.add(rods); e.userData.rods = rods;
   const cc = part('box', C(0xffd54f), 0, 0.42, 2.35, 1.9, 0.12, 0.9, e); cc.rotation.x = 0.45; part('s', C(0xffd54f), 0, 2.55, 0.2, 0.24, 0.28, 0.24, e); part('c', C(0xe53935), 0, 3.05, 1.4, 0.42, 0.16, 0.42, e);
@@ -4395,28 +4411,29 @@ function railInit() {
   for (const x of [6.7, 12.3]) { box(x - 1, x + 1, za + 0.7, za + 1.25, 0.72, 0.84, C(0x8d6e63)); box(x - 1, x + 1, za + 0.62, za + 0.72, 0.84, 1.35, C(0x8d6e63)); for (const s of [-0.8, 0.8]) box(x + s - 0.06, x + s + 0.06, za + 0.75, za + 1.2, 0.32, 0.72, C(0x37474f)); boxS(x - 1, x + 1, za + 0.6, za + 1.25, 0.3, 0.86); }
   W.mini.push({ x0, x1, z0: za, z1: zb, col: 0xc62828 });
   // tunnel mouths where the track meets the hills
-  for (const s of [-1, 1]) { const x = s * RAIL.mouth; for (let i = 0; i < 9; i++) { const a = i / 8 * Math.PI, b = part('box', C(i % 2 ? 0x9e9689 : 0xb5ac9d), x, 1.3 + Math.sin(a) * 2.9, z + Math.cos(a) * 2.7, 2.2, 1.15, 1.25); b.rotation.x = -a; addS(b); }
+  for (const s of [1]) { const x = s * RAIL.mouth; for (let i = 0; i < 9; i++) { const a = i / 8 * Math.PI, b = part('box', C(i % 2 ? 0x9e9689 : 0xb5ac9d), x, 1.3 + Math.sin(a) * 2.9, z + Math.cos(a) * 2.7, 2.2, 1.15, 1.25); b.rotation.x = -a; addS(b); }
     for (const k of [-1, 1]) box(x - 1.1, x + 1.1, z + k * 2.7 - 0.6, z + k * 2.7 + 0.6, 0, 1.4, C(0xa39a8b)); const hole = part('box', mat(0x15181f, { roughness: 1 }), x + s * 1.6, 1.9, z, 1.2, 4, 4.6); addS(hole);
     for (let i = 0; i < 7; i++) addS(part('dode', C(0x8f887c), x + s * (1.6 + (i % 3) * 0.7), 1 + (i % 4) * 1.35, z + (i - 3) * 1.7, 1.5 + (i % 3) * 0.3)); }
   placeTrain();
 }
 function placeTrain() {
   const T = W.train; T.x = railWrap(T.x); RAIL_KEEP = T.x; const sh = Math.min(1, Math.abs(T.v) / 12) * 0.03;
-  T.cars.forEach((m, i) => { const x = railWrap(T.x - i * RAIL.gap); m.position.set(x, 0.16 + Math.abs(Math.sin(W.t * 11 + i * 1.7)) * sh, PLACE.trainZ); m.rotation.x = 0; m.rotation.z = Math.sin(W.t * 9 + i) * sh * 0.4; m.visible = Math.abs(x) < 137; });
+  T.cars.forEach((m, i) => { const x = railWrap(T.x - i * RAIL.gap * T.dir); m.rotation.y = T.dir * Math.PI / 2; m.position.set(x, 0.16 + Math.abs(Math.sin(W.t * 11 + i * 1.7)) * sh, PLACE.trainZ); m.rotation.x = 0; m.rotation.z = Math.sin(W.t * 9 + i) * sh * 0.4; m.visible = x < 137 && x > RAIL.W + 2; });
   const r = T.cars[0].userData.rods, a = T.x * 2.2; if (r) r.position.set(0, 0.45 - Math.sin(a) * 0.2, Math.cos(a) * 0.2);
 }
-function nearTrain(x) { const T = W.train; let best = 1e9, bx = 0; for (let i = 0; i < RAIL.cars; i++) { const cx = railWrap(T.x - i * RAIL.gap), d = Math.max(0, Math.abs(x - cx) - 2.4); if (d < best) { best = d; bx = Math.max(cx - 2.4, Math.min(cx + 2.4, x)); } } return [best, bx]; }
+function nearTrain(x) { const T = W.train; let best = 1e9, bx = 0; for (let i = 0; i < RAIL.cars; i++) { const cx = railWrap(T.x - i * RAIL.gap * T.dir), d = Math.max(0, Math.abs(x - cx) - 2.4); if (d < best) { best = d; bx = Math.max(cx - 2.4, Math.min(cx + 2.4, x)); } } return [best, bx]; }
 function stepTrain(dt) {
-  const T = W.train; if (!T || !T.t) return; const p = PL, z = PLACE.trainZ, drive = p.riding === 'train', air = inAir(), far = Math.abs(railWrap(p.x - T.x));
+  const T = W.train; if (!T || !T.t) return; const p = PL, z = PLACE.trainZ, drive = p.riding === 'train', air = inAir(), far = Math.abs(p.x - T.x);
   if (T.toot > 0) T.toot -= dt;
   if (!drive) {
-    const [dx, nx] = nearTrain(p.x), dz = Math.abs(p.z - z), near = !air && mode === 'play' && dx < 5 && dz < 7.5, ahead = (p.x - T.x) * Math.sign(T.v || 1), onTrack = !air && mode === 'play' && dz < (p.driving ? 3 : 2.4) && ahead > 0 && ahead < 22;
+    const [dx, nx] = nearTrain(p.x), dz = Math.abs(p.z - z), near = !air && mode === 'play' && dx < 5 && dz < 7.5, ahead = (p.x - T.x) * Math.sign(T.v || T.dir), onTrack = !air && mode === 'play' && dz < (p.driving ? 3 : 2.4) && ahead > 0 && ahead < 22;
     T.waitT = near ? T.waitT + dt : far > 26 ? 0 : T.waitT;
-    let want = RAIL.own; const to = railWrap(RAIL.stop - T.x);
-    if (T.past <= 0 && to > -0.4 && to < 26) { want = Math.max(0, Math.min(RAIL.own, to < 0.35 ? 0 : 0.7 + to * 0.42)); if (to < 0.35 && Math.abs(T.v) < 0.8) { T.v = 0; T.past = 60; T.stopT = 12; if (far < 60 && mode === 'play') sfx.bell(); } }
-    if (T.stopT > 0) { want = 0; T.stopT -= dt; if (T.stopT <= 0 && far < 50 && mode === 'play' && !air) { sfx.horn[2](); showTip('🚂 "All aboard! Choo choo!"', 2); } }
+    let want = RAIL.own * (far > 170 ? 3 : 1), to = 1e9;   // out of sight it hurries: a train left in Gloop Land is back at Robo's station soon for (const s of railStops()) { const d = (s - T.x) * T.dir; if (d > -0.4 && d < 26) to = d; }
+    if (T.past <= 0 && to > -0.4 && to < 26) { want = Math.max(0, Math.min(want, to < 0.35 ? 0 : 0.7 + to * 0.42)); if (to < 0.35 && Math.abs(T.v) < 0.8) { T.v = 0; T.past = 60; T.stopT = 12; if (far < 60 && mode === 'play') sfx.bell(); } }
+    const wait = p.x < -330 && T.x < -330 && T.x > RAIL.gstop - 26;   // standing in Gloop Land station while Robo is in Gloop Land: it waits for him (rule 7: his ride home is where he left it)
+    if (T.stopT > 0) { want = 0; if (!wait || T.stopT > 1) T.stopT -= dt * (far > 170 ? 3 : 1); if (T.stopT <= 0 && far < 50 && mode === 'play' && !air) { sfx.horn[2](); showTip('🚂 "All aboard! Choo choo!"', 2); } }
     if ((near && T.waitT < 14) || onTrack) want = 0;   // it lets Robo walk up to it, like the cars do
-    const dv = want - T.v; T.v += Math.sign(dv) * Math.min(Math.abs(dv), (want < T.v ? 7 : 2.6) * dt); T.x += T.v * dt; T.past -= Math.abs(T.v) * dt;
+    const dv = want * T.dir - T.v; T.v += Math.sign(dv) * Math.min(Math.abs(dv), (want < Math.abs(T.v) ? 7 : 2.6) * dt); T.x += T.v * dt; T.past -= Math.abs(T.v) * dt;
     if (!air && !p.driving && dz < 1.75 && dx < 0.5 && p.y < 2.4) { p.z = z + (p.z < z ? -1.8 : 1.8); if (Math.abs(T.v) > 1 && !(T.toot > 0)) { T.toot = 3; sfx.horn[2](); showMsg('Toot toot! 🚂', 1); } }
     if (p.driving && dz < 2.7 && dx < 1.6) { const s = p.z < z ? -1 : 1; p.z = z + s * 2.7; if (p.vz * s < 0) p.vz *= -0.4; if (!(T.toot > 0)) { T.toot = 3; sfx.horn[2](); sfx.land(); showMsg('Toot toot! Boing! 🚂', 1); } }   // his car bounces off the wagons
     T.t.x = nx; T.t.talk = !p.riding;
@@ -4424,32 +4441,38 @@ function stepTrain(dt) {
   placeTrain();
   // anything standing on the track gets a friendly push out of the way
   for (const s of [1, -1]) if (T.v * s > 0.5) eachCar((c, x, cz) => { if (Math.abs(cz - z) < 2.6 && nearTrain(x)[0] < 1.2 && c.lent === 'parked') { c.z = z + (cz < z ? -3 : 3); c.t.z = c.z; poseCar(c, c.x, c.y, c.z, c.face, 1); if (LENT_KEEP[c.id]) LENT_KEEP[c.id].z = c.z; sfx.horn[0](); } else if (c === W.carT && Math.abs(cz - z) < 2.6 && nearTrain(x)[0] < 1.2) { c.z = S.car.z = z + (cz < z ? -3 : 3); c.mesh.position.z = c.z; sfx.horn[0](); } });
-  if (far < 110 && dt > 0 && (T.puffT -= dt * (0.6 + Math.abs(T.v) * 0.16)) <= 0) { T.puffT = 0.16; const b = drive ? Math.max(0, p.fl.thr) : 0.3; puff(PN, { x: railWrap(T.x + 1.4), y: 3.5, z, vx: T.v * 0.25 + rnd(0.3), vy: 2.2 + Math.random() + b * 1.5, vz: rnd(0.4), drag: 0.9, life: 1.8, s0: 0.45, s1: 1.8 + b, c0: [0.97, 0.97, 1], c1: [0.8, 0.82, 0.86], a0: 0.6 }); if (drive && Math.abs(T.v) > 0.5 && frameN % 2) noise(0, 0.09, 0.03, 900, 'bandpass'); }
+  if (far < 110 && dt > 0 && (T.puffT -= dt * (0.6 + Math.abs(T.v) * 0.16)) <= 0) { T.puffT = 0.16; const b = drive ? Math.max(0, p.fl.thr) : 0.3; puff(PN, { x: railWrap(T.x + 1.4 * T.dir), y: 3.5, z, vx: T.v * 0.25 + rnd(0.3), vy: 2.2 + Math.random() + b * 1.5, vz: rnd(0.4), drag: 0.9, life: 1.8, s0: 0.45, s1: 1.8 + b, c0: [0.97, 0.97, 1], c1: [0.8, 0.82, 0.86], a0: 0.6 }); if (drive && Math.abs(T.v) > 0.5 && frameN % 2) noise(0, 0.09, 0.03, 900, 'bandpass'); }
 }
 function boardTrain() {
   const p = PL, T = W.train; if (p.holding || p.riding) return; if (p.kitten) return dustySay('Let\'s take Button home to the Pet Shop first!', 4);
-  Object.assign(p, { riding: 'train', x: T.x - 1.2, y: 0.16, z: PLACE.trainZ, vx: 0, vy: 0, vz: 0, sp: T.v, face: Math.PI / 2, ground: true }); p.fl = { thr: 0, saveT: 0, out: 0, alt: 0, tun: 0 }; p.trail.length = 0; T.t.talk = false; T.stopT = 0; T.v = Math.max(T.v, 1.2);
-  sfx.bell(); whistle(); dustySay('All aboard! You\'re the engineer, Robo! ' + (touchUI ? 'D-pad UP = go! DOWN = back up · hold JUMP = brake · ACTION = whistle · TALK = get out' : 'UP = go! DOWN = back up · hold SPACE = brake · X = whistle · ENTER = get out'), 8);
+  Object.assign(p, { riding: 'train', x: T.x - 1.2 * T.dir, y: 0.16, z: PLACE.trainZ, vx: 0, vy: 0, vz: 0, sp: T.v, face: T.dir * Math.PI / 2, ground: true }); p.fl = { thr: 0, saveT: 0, out: 0, alt: 0, tun: 0 }; p.trail.length = 0; T.t.talk = false; T.stopT = 0; T.v = T.dir * Math.max(T.v * T.dir, 1.2);
+  sfx.bell(); whistle(); dustySay('All aboard! You\'re the engineer, Robo! ' + (touchUI ? 'D-pad UP = go! LEFT or RIGHT = turn the train round · hold JUMP = brake · ACTION = whistle · TALK = get out' : 'UP = go! LEFT or RIGHT = turn the train round · hold SPACE = brake · X = whistle · ENTER = get out') + (p.x > -150 ? ' · 🟣 Gloop Land is WEST!' : ' · 🏙️ Robo City is EAST!'), 9);
 }
 function whistle() { const T = W.train; for (const [f, t, d] of [[740, 0, 0.22], [740, 0.3, 0.75]]) { note(f, t, d, 'triangle', 0.09, f * 1.02); note(f * 1.26, t, d, 'triangle', 0.07); note(f * 1.5, t, d, 'triangle', 0.05); } noise(0, 0.9, 0.03, 3000, 'highpass'); showMsg('CHOO CHOO! 🚂', 0.9);
-  for (let i = 0; i < 16; i++) puff(PN, { x: T.x - 0.2 + rnd(0.2), y: 3.0 + i * 0.05, z: PLACE.trainZ + rnd(0.2), vx: T.v * 0.6 + rnd(0.8), vy: 4 + Math.random() * 3, vz: rnd(0.8), drag: 1.6, life: 1, s0: 0.3, s1: 1.3, c0: [1, 1, 1], a0: 0.8 }); for (const w of W.walkers) if (Math.hypot(w.x - PL.x, w.z - PL.z) < 26) { w.hopT = 0.5; } for (const b of W.birds) b.sp = Math.min(1.4, b.sp * 1.15); }
+  for (let i = 0; i < 16; i++) puff(PN, { x: T.x - 0.2 * T.dir + rnd(0.2), y: 3.0 + i * 0.05, z: PLACE.trainZ + rnd(0.2), vx: T.v * 0.6 + rnd(0.8), vy: 4 + Math.random() * 3, vz: rnd(0.8), drag: 1.6, life: 1, s0: 0.3, s1: 1.3, c0: [1, 1, 1], a0: 0.8 }); for (const w of W.walkers) if (Math.hypot(w.x - PL.x, w.z - PL.z) < 26) { w.hopT = 0.5; } for (const b of W.birds) b.sp = Math.min(1.4, b.sp * 1.15); }
 function stepRail(busy) {   // heavy: slow to get going, slow to stop
   const p = PL, f = p.fl, T = W.train, iy = axisY(busy), brake = (!busy && keys.has('jump')) || f.out; if (iy && f.out) f.out = 0;
-  f.thr += (iy - f.thr) * Math.min(1, DT * 4); const v = T.v, a = Math.abs(v), drag = d => { T.v -= Math.sign(T.v) * Math.min(Math.abs(T.v), d * DT); };
-  if (brake) drag(7.5); else if (iy > 0) T.v += (v < 0 ? 7 : RAIL.acc * (1.25 - 0.95 * Math.min(1, a / RAIL.top) ** 2) * (v < RAIL.top ? 1 : 0)) * DT; else if (iy < 0) { if (v > 0.2) drag(6); else if (v > -8) T.v -= 2.6 * DT; } else drag(0.35 + a * 0.02);
-  const tun = Math.abs(T.x) > RAIL.mouth - 3.5; if (tun && a < 9) T.v = (Math.sign(T.v) || Math.sign(-T.x)) * Math.min(9, a + 12 * DT);   // never parked in the dark: the hill gives it a push
+  if (!busy && Math.abs(T.v) < 2.6 && !railTun(T.x)) { const ix = axisX(busy); if (ix && !f.ixWas) railTurn(); f.ixWas = ix; } else f.ixWas = 1;
+  f.thr += (iy - f.thr) * Math.min(1, DT * 4); const D = T.dir, v = T.v * D, a = Math.abs(v), drag = d => { T.v -= Math.sign(T.v) * Math.min(Math.abs(T.v), d * DT); };
+  if (brake) drag(7.5); else if (iy > 0) T.v += D * (v < 0 ? 7 : RAIL.acc * (1.25 - 0.95 * Math.min(1, a / RAIL.top) ** 2) * (v < RAIL.top ? 1 : 0)) * DT; else if (iy < 0) { if (v > 0.2) drag(6); else if (v > -8) T.v -= D * 2.6 * DT; } else drag(0.35 + a * 0.02);
+  const tun = railTun(T.x); if (tun && a < 9) T.v = (Math.sign(T.v) || (T.x > 0 ? -1 : 1)) * Math.min(9, a + 12 * DT);   // never parked in the dark: the hill gives it a push
   const ox = T.x; T.x = railWrap(T.x + T.v * DT); if (Math.abs(T.x - ox) > 50) { cam.tx += T.x - ox; cam.far = 99; f.pop = 1; whistle(); }   // in at one tunnel, out at the other
   if (tun !== f.tun) { f.tun = tun; $('fade').style.opacity = tun ? 1 : 0; }
-  p.x = T.x - 1.2; p.z = PLACE.trainZ; p.y = 0.16; p.sp = T.v; p.face = Math.PI / 2; p.vx = p.vy = p.vz = 0; p.ground = true;
+  p.x = T.x - 1.2 * D; p.z = PLACE.trainZ; p.y = 0.16; p.sp = T.v; p.face = D * Math.PI / 2; p.vx = p.vy = p.vz = 0; p.ground = true;
   if (iy > 0 && a < 3) roboMesh.userData.castT = 0.1;
+  if (typeof stepGloopRail === 'function') stepGloopRail(T, p);
   if ((brake || (iy < 0 && v > 1)) && a > 2 && frameN % 2 === 0) { for (const s of [-1, 1]) puff(PA, { x: T.x + rnd(1.6), y: 0.3, z: PLACE.trainZ + s * 0.95, vx: T.v * 0.3 + rnd(2), vy: 1 + Math.random() * 2, vz: s * 1.5, grav: 9, life: 0.35, s0: 0.16, c0: [1, 0.85, 0.4], c1: [1, 0.4, 0.1] }); if (frameN % 10 === 0) noise(0, 0.2, 0.02, 3800, 'bandpass'); }
   if (f.out && Math.abs(T.v) < 0.6 && !tun) { T.v = 0; return outOfTrain(); }
 }
 function leaveTrain() { const f = PL.fl; if (Math.abs(W.train.v) < 2.5 && !f.tun) return outOfTrain(); f.out = 1; showMsg('Whoa, slow down... 🛑', 1.2); }   // one press: it brakes by itself, then he hops off (pushing the throttle again cancels it)
 function outOfTrain() {
-  const p = PL, T = W.train; let e = null; const side = Math.cos(cam.yaw) > 0 ? 1 : -1, o = p.x > RAIL.stop - 24 && p.x < RAIL.stop + 6 ? [-1, 1] : [side, -side];
+  const p = PL, T = W.train; let e = null; const side = Math.cos(cam.yaw) > 0 ? 1 : -1, o = railAtStop(p.x) ? [-1, 1] : [side, -side];
   for (let r = 0; r < 12 && !e; r += 1) for (const s of o) for (const k of [0, -r, r]) { const x = p.x + k, z = PLACE.trainZ + s * (2.7 + r * 0.4), y = canStand(x, z, 0.3); if (y !== null && !e) e = { x, y, z }; }
-  e = e || freeNear(p.x, p.z + 4); T.v = 0; T.waitT = 0; T.past = Math.abs(railWrap(RAIL.stop - T.x)) < 8 ? 40 : 0; T.stopT = 6; landRobo(e.x, e.y, e.z, true);
+  e = e || freeNear(p.x, p.z + 4); T.v = 0; T.waitT = 0; T.past = railStops().some(s => Math.abs(s - T.x) < 8) ? 40 : 0; T.stopT = 6; if (T.x < -330 && T.x > RAIL.gstop - 26) { T.past = 0; T.stopT = 12; } landRobo(e.x, e.y, e.z, true);
+}
+function railTurn() {   // the engine runs round to the other end: the train stays where it is and now faces the other way
+  const T = W.train, p = PL, ox = p.x; T.x = railWrap(T.x - T.dir * (RAIL.cars - 1) * RAIL.gap); T.dir = -T.dir; T.v = 0; p.x = T.x - 1.2 * T.dir; p.face = T.dir * Math.PI / 2; cam.tx += p.x - ox; sfx.bell(); showMsg(T.dir < 0 ? '🔄 Turned round! Now facing WEST ⬅️' : '🔄 Turned round! Now facing EAST ➡️', 1.8);
+  for (let i = 0; i < 10; i++) puff(PN, { x: T.x + rnd(1), y: 2.6, z: PLACE.trainZ + rnd(0.6), vx: rnd(1), vy: 2 + Math.random() * 2, vz: rnd(1), drag: 1.4, life: 0.9, s0: 0.4, s1: 1.4, c0: [1, 1, 1], a0: 0.7 });
 }
 const railSeat = () => 2.55 + (W.train.cars[0].position.y - 0.16);   // his head and arms out of the cab roof
 function railPrompt(T, A) { const v = Math.abs(W.train.v); return PL.fl.out ? 'Slowing down... 🛑' : T + ': get out · ' + (v < 1 ? (touchUI ? 'D-pad UP' : 'UP') + ': GO!' : A + ': choo choo! 🚂'); }
@@ -4619,7 +4642,7 @@ function stepRocketHome(dt) {
 // See a thing, run into it (or press ACTION beside it), and it does something. The props themselves are drawn and baked by r09-nature and r08-arch; here is only a list
 // of where they stand (read off the still world while it is being built, so a prop that moves takes its trick along) and what each one does. At rest: two draws for the pads, one for the balls, one sign.
 // 🎁 The jump pad is Robo's birthday present (Robo's Birthday Surprise, LORE.md): "The present is a SUPER BOUNCY JUMP PAD."
-const TOY_PADS = [[53, 39.2], [18.25, 18], [9.4, -18.25], [-12.6, -13.6], [-76, 9], [69, -9.5], [9, -69]], PAD_R = 1.2, PAD_H = 0.3, PAD_V = 27;   // let go of JUMP: about 6 m up; hold it: 12
+const TOY_PADS = [[53.6, 39.7], [18.25, 18], [9.4, -18.25], [-12.6, -13.6], [-76, 9], [69, -9.5], [9, -69]], PAD_R = 1.2, PAD_H = 0.3, PAD_V = 27;   // let go of JUMP: about 6 m up; hold it: 12
 const TOY_BALLS = [[50.5, 37.6], [-14.5, -9.6], [-21.5, -12.2], [-70, -8]], BALL_R = 0.48;
 function toysInit() {   // called while the city is being built, before the bake (rideInit, r05)
   const T = W.toys = { pads: [], props: [], awn: [], balls: [], bells: [], birdT: 0, catT: 0, combo: 0 }, hex = m => m.material && m.material.color ? m.material.color.getHex() : 0;
@@ -4633,8 +4656,8 @@ function toysInit() {   // called while the city is being built, before the bake
   for (const m of [top, star]) { m.frustumCulled = false; m.userData.noCast = true; addG(m); } T.top = top; T.star = star;
   TOY_PADS.forEach(([x, z]) => { const y = terrainH(x, z); addS(part('c', C(0x7c4dff), x, y + 0.09, z, PAD_R + 0.12, 0.18, PAD_R + 0.12)); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; addS(part('a_s1', C(0xffd740), x + Math.sin(a) * (PAD_R + 0.08), y + 0.17, z + Math.cos(a) * (PAD_R + 0.08), 0.13)); }
     cylS(x, z, PAD_R, y - 0.5, y + PAD_H); T.pads.push({ x, y, z, s: 0, v: 0 }); });
-  const [px, pz] = TOY_PADS[0], bx = px + 0.4, bz = pz + 2; for (const s of [-1, 1]) addS(part('box', C(0x8d6e63), bx + s * 1.3, 0.7, bz, 0.12, 1.4, 0.12)); addS(part('box', C(0x7c4dff), bx, 1.6, bz, 3.3, 0.8, 0.12));
-  const l = flatLabel('🎁 SUPER BOUNCY JUMP PAD', { w: 768, h: 150, size: 50, sx: 3.1, bg: '#ffffff', col: '#7c4dff', noStroke: true }); l.position.set(bx, 1.6, bz - 0.08); l.rotation.y = Math.PI; addG(l);
+  const [px, pz] = TOY_PADS[0], bx = px + 0.7, bz = pz - 2.6, sg = new THREE.Group(); sg.position.set(bx, 0, bz); sg.rotation.y = Math.PI * 1.44; for (const s of [-1, 1]) part('box', C(0x8d6e63), s * 1.3, 0.45, 0, 0.12, 0.9, 0.12, sg); part('box', C(0x7c4dff), 0, 1.05, 0, 3.3, 0.8, 0.12, sg); addS(sg);   // the sign reads from the front door, where a new game opens (r16 firstView)
+  const l = flatLabel('🎁 SUPER BOUNCY JUMP PAD', { w: 768, h: 150, size: 50, sx: 3.1, bg: '#ffffff', col: '#7c4dff', noStroke: true }); l.position.set(0, 1.05, 0.08); const lg = new THREE.Group(); lg.position.copy(sg.position); lg.rotation.y = sg.rotation.y; lg.add(l); addG(lg);
   // the awnings (as r08-arch hangs them: 3.3 m up at the wall, 2.8 at the edge)
   for (const b of SHOPS) { const st = AR_STYLE[b.id] || {}; if (st.home || st.grand || st.fire) continue; const D = doorOf(b); T.awn.push({ x: D.x, z: D.z, nx: D.nx, nz: D.nz, a: st.rollDoor ? -1.5 : 0.35 - D.half, b: D.half - 0.35, col: b.roof }); }
   { const h = SHOP('hall'), f = SHOP('fire'); T.bells.push({ x: h.x, z: h.z - 3, y: h.h + 4, big: 1 }, { x: f.x - f.w / 2 + 1.8, z: f.z - f.d / 2 + 1.8, y: f.h + 3 }); }
@@ -4682,7 +4705,7 @@ function stepToys(dt) {   // once a game step, from stepWorld
   const T = W.toys; if (!T || !(dt > 0)) return; stepStunt(dt); stepHeliWorld(dt); const p = PL, on = mode === 'play' && !cine, foot = on && !p.driving && !p.boating && !p.riding, car = on && p.driving, v = Math.hypot(p.vx, p.vz); if (T.comboT > 0 && p.ground) T.comboT -= dt * 3; T.peak = Math.max(T.peak || 0, p.y);
   // the pads
   for (const o of T.pads) { o.v += (-o.s * 420 - o.v * 9) * dt; o.s = Math.max(-0.2, Math.min(0.35, o.s + o.v * dt)); if (foot && p.vy <= 0 && Math.hypot(p.x - o.x, p.z - o.z) < PAD_R - 0.05 && Math.abs(p.y - o.y - PAD_H) < 0.12 && !p.holding && !p.sit) { boing(PAD_V, o.x, o.y + PAD_H, o.z, 0xff4081); o.s = -0.18; o.v = 6;
-    if (!S.flags.pad) { S.flags.pad = 1; dustySay('Your birthday present, Robo! The SUPER BOUNCY JUMP PAD! Hold ' + (touchUI ? 'JUMP' : 'SPACE') + ' to go even HIGHER!', 6); } } }
+    if (!S.flags.pad) { S.flags.pad = 1; dustySay('Your birthday present, Robo! The SUPER BOUNCY JUMP PAD! Hold ' + (touchUI ? 'JUMP' : 'SPACE') + ' to go even HIGHER!', 3.5); } } }
   // the awnings: only from above
   if (foot && p.vy < 0 && p.y < 3.7 && p.y > 2.3) for (const a of T.awn) { const dx = p.x - a.x, dz = p.z - a.z, out = dx * a.nx + dz * a.nz, u = dx * a.nz - dz * a.nx; if (out < 0.05 || out > 1.5 || u < a.a - 0.2 || u > a.b + 0.2) continue; const y = 3.36 - out * 0.4; if (p.y > y + 0.05 || p.y < y - 0.6) continue; boing(17, p.x, y, p.z, a.col); T.awnN = (T.awnN || 0) + 1; break; }
   // a pointed roof is a slide, not a place to sink into
@@ -4722,25 +4745,26 @@ function stepKickBall(b, dt, foot, car, v) {
 // W.regions = the list; W.regionAt = the name of the named place Robo is in (o.r = its radius; o.hello = the words shown on arriving).
 // The old city is the region 'city': its baked mesh (W.stat: buildings, trees, props) is hidden when Robo is beyond REGION_CITY_X.
 // Its ground and mountains (one mesh, in W.group) stay, so the skyline of hills does not pop.
-const REGION_CITY_X = 244;
+const REGION_CITY_X = 244, REGION_CITY_W = -286;   // ... and west of REGION_CITY_W (the train line to Gloop Land, r15)
 function region(name, x, z, show, build, o = {}) {
   const R = Object.assign({ name, x, z, show, hide: show + 16, on: false, root: new THREE.Group() }, o), keepS = W.stat, keepG = W.group;
   W.stat = new THREE.Group(); W.group = new THREE.Group(); scene.add(W.stat);
   try { build(R); bakeStatic(); } finally { scene.remove(W.stat); R.root.add(W.stat); R.root.add(W.group); W.stat = keepS; W.group = keepG; }
-  R.root.visible = false; keepG.add(R.root); (W.regions = W.regions || []).push(R); return R;
+  R.root.visible = false; R.root.userData.region = true; keepG.add(R.root); (W.regions = W.regions || []).push(R); return R;
 }
-function regionGround(x0, x1, z0, z1, step, paint) {   // a piece of ground cut to the land's shape (terrainH), painted by paint(x, z, y, colour)
+function regionGround(x0, x1, z0, z1, step, paint, m) {   // m: its own material (Gloop Land's glossy ground), else the shared matt one
+    // a piece of ground cut to the land's shape (terrainH), painted by paint(x, z, y, colour)
   const nx = Math.max(1, Math.round((x1 - x0) / step)), nz = Math.max(1, Math.round((z1 - z0) / step)), g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
   const P = g.attributes.position, col = new Float32Array(P.count * 3), c = new THREE.Color();
   for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), y = terrainH(x, z); P.setY(i, y); paint(x, z, y, c); c.multiplyScalar(0.8); col.set([c.r, c.g, c.b], i * 3); }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return addG(new THREE.Mesh(g, regionGroundM));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return addG(new THREE.Mesh(g, m || regionGroundM));
 }
 const regionGroundM = new THREE.MeshLambertMaterial({ vertexColors: true });
 function stepRegions() {
   const p = PL; if (!W.regions || !p) return; let at = null;
   for (const R of W.regions) { const d = Math.hypot(p.x - R.x, p.z - R.z); if (!R.on && d < R.show) R.on = true; else if (R.on && d > R.hide) R.on = false; R.root.visible = R.on; if (R.r && d < R.r && (!at || d < at.d)) at = { R, d }; }
-  const far = W.cityOff ? p.x > REGION_CITY_X - 12 : p.x > REGION_CITY_X; W.cityOff = far; W.stat.visible = !far;
-  const name = at ? at.R.name : p.x < 150 ? 'city' : 'bay';
+  const far = W.cityOff ? p.x > REGION_CITY_X - 12 || p.x < REGION_CITY_W + 12 : p.x > REGION_CITY_X || p.x < REGION_CITY_W; W.cityOff = far; W.stat.visible = !far;
+  const name = at ? at.R.name : p.x < -172 ? 'country' : p.x < 150 ? 'city' : 'bay';
   if (name !== W.regionAt) { W.regionAt = name; if (at && at.R.hello && mode === 'play' && W.t > 1) { showMsg(at.R.hello, 3); sfx.star && sfx.star(); } }
 }
 // ======================= 🌴 SUNNY HARBOR BAY: the first new land (Ben's Robo Boats: studio/LORE.md §4) =======================
@@ -4781,7 +4805,7 @@ function hbHut(x, z, col) {   // a striped beach hut: red and white, blue and wh
 function hbShop(x, z, w, col, roof, text, awn) {   // a seaside shop: its front looks south over the road to the sea
   const d = 9, h = 4.4, y = 0.3; wall(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y - 0.6, y + h, C(col));
   hbB(0xffffff, x - w / 2 - 0.15, x + w / 2 + 0.15, z - d / 2 - 0.15, z + d / 2 + 0.15, y + h, y + h + 0.3); hbP('a_pyr', roof, x, y + h + 1.5, z, w * 0.78, 2.6, d * 0.78);
-  hbB(0x4e342e, x - 0.8, x + 0.8, z + d / 2, z + d / 2 + 0.08, y, y + 2.5); for (const s of [-1, 1]) { hbB(0x81d4fa, x + s * (w / 2 - 2.1) - 1, x + s * (w / 2 - 2.1) + 1, z + d / 2, z + d / 2 + 0.07, y + 1.1, y + 2.6); hbB(0xffffff, x + s * (w / 2 - 2.1) - 1.12, x + s * (w / 2 - 2.1) + 1.12, z + d / 2, z + d / 2 + 0.05, y + 0.98, y + 2.72); }
+  hbB(0x4e342e, x - 0.8, x + 0.8, z + d / 2, z + d / 2 + 0.08, y, y + 2.5); for (const s of [-1, 1]) { box(x + s * (w / 2 - 2.1) - 1, x + s * (w / 2 - 2.1) + 1, z + d / 2, z + d / 2 + 0.07, y + 1.1, y + 2.6, winM); hbB(0xffffff, x + s * (w / 2 - 2.1) - 1.12, x + s * (w / 2 - 2.1) + 1.12, z + d / 2, z + d / 2 + 0.05, y + 0.98, y + 2.72); }
   for (let i = 0; i < 10; i++) { const a = hbB(i % 2 ? 0xffffff : awn, x - w / 2 + i * w / 10, x - w / 2 + (i + 1) * w / 10, z + d / 2, z + d / 2 + 1.5, y + 3.05, y + 3.17); a.rotation.x = 0.28; }
   const l = makeLabel(text, { w: 512, h: 96, size: 46, sx: Math.min(w * 0.8, 8), bg: 'rgba(13,71,161,.88)' }); l.position.set(x, y + h + 3.6, z + d / 2 - 1); addG(l);
 }
@@ -4837,7 +4861,7 @@ function hbPaint(kind) { const s1 = new THREE.Color(0.95, 0.86, 0.62), s2 = new 
     if (sd > 0.4) c.lerp(wet, Math.min(1, sd / 4)); };
 }
 function harborBuild() {
-  const H = W.hb = { sails: [], seals: [], rampT: 0, homeT: 0 }; GEO.a_pyr = GEO.a_pyr || new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4);
+  hbLamps.length = 0; const H = W.hb = { sails: [], seals: [], rampT: 0, homeT: 0 }; GEO.a_pyr = GEO.a_pyr || new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4);
   // always there: the sea itself (two triangles), the far side of the east hills, the road through the gap, the speedboat
   const sea = new THREE.Mesh(GEO.plane, hbSeaM); sea.rotation.x = -Math.PI / 2; sea.scale.set(900, 1300, 1); sea.position.set(127.5 + 450, -0.13, 150); addG(sea); H.sea = sea;
   const city = (x, z, y, c) => { const n = natN(x, z); c.setRGB(0.32, 0.63, 0.28); if (n > 0.2) c.lerp(new THREE.Color(0.48, 0.71, 0.30), Math.min(1, (n - 0.2) * 1.5)); if (y > 2) c.lerp(new THREE.Color(0.30, 0.56, 0.36), Math.min(1, y / 12)); const sd = seaD(x, z); if (sd > -6) c.lerp(new THREE.Color(0.93, 0.84, 0.60), Math.min(1, (sd + 6) / 2)); if (sd > 0.5) c.setRGB(0.62, 0.66, 0.52); if (Math.abs(z - SEA.roadZ) < 6) c.setRGB(0.80, 0.69, 0.50); };
@@ -4862,7 +4886,7 @@ function harborBuild() {
     for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.3; natRock(I.x + Math.cos(a) * 7.5, I.z + Math.sin(a) * 7.5, 1.2 + natR(i) * 1.2, terrainH(I.x + Math.cos(a) * 7.5, I.z + Math.sin(a) * 7.5) - 0.2); }
   }, { r: 15, hello: '💡 Lighthouse Rock' });
   region('lighthouse life', 236, 16, 80, () => { const I = SEA.isles[0];
-    npc('hbLulu', I.x + 3.6, I.z + 3.4, { face: 0.6, fn: () => dl([['hbLulu', 'Click! At night my lamp goes round and round, so every boat gets home. Wave to the Sunny Star for me!']]) });
+    npc('hbLulu', I.x + 3.6, I.z + 3.4, { face: 0.6, fn: hbServe(0, () => dl([['hbLulu', 'Click! At night my lamp goes round and round, so every boat gets home. Wave to the Sunny Star for me!']])) });
   });
   // ⚓ Sunny Harbor town
   region('Sunny Harbor', 300, -40, 240, () => {
@@ -4874,12 +4898,12 @@ function harborBuild() {
     for (const z of [-56, -44]) { hbP('a_c8', 0xffffff, 196, 3.2, z, 0.35, 6, 0.35); hbP('a_c8', 0xe53935, 196, 1.2, z, 0.38, 0.8, 0.38); hbP('a_c8', 0xe53935, 196, 4.2, z, 0.38, 0.8, 0.38); cylS(196, z, 0.4, 0, 6); } hbB(0x1565c0, 195.6, 196.4, -57, -43, 6, 7.6);   // the welcome arch over the coast road
     const wl = makeLabel('🌴 SUNNY HARBOR ⚓', { w: 512, h: 96, size: 46, sx: 11, bg: 'rgba(21,101,192,0)' }); wl.position.set(195.4, 6.8, -50); addG(wl);
     // 🚢 the Sunny Star: walk on from the pier
-    const D = SEA.decks.find(k => k.ship), cx = (D.x0 + D.x1) / 2, hull = 0xffffff;
+    hbLightsTown(); hbLifeTown(); const D = SEA.decks.find(k => k.ship), cx = (D.x0 + D.x1) / 2, hull = 0xffffff;
     hbB(hull, D.x0 + 3, D.x1, D.z0, D.z1 - 6, -0.6, 1.85); const sl = hbB(hull, D.x0 - 0.15, D.x0 + 3.16, D.z0, D.z1 - 6, 0.98, 1.12); sl.rotation.z = Math.atan2(1.4, 3); sl.position.y = 1.1;
     hbB(hull, D.x0, D.x0 + 3, D.z0, D.z1 - 6, -0.6, 0.45); const bow = hbB(hull, -3.9, 3.9, -3.9, 3.9, -0.6, 1.85); bow.rotation.y = Math.PI / 4; bow.position.set(cx + 1.5, 0.625, D.z1 - 6); bow.scale.set(5.6, 2.45, 5.6);
     hbB(0x1565c0, D.x0 + 2.9, D.x1 + 0.1, D.z0 - 0.1, D.z1 - 5.9, 1.0, 1.3); const gp = hbB(0xa1784f, D.x0 - 0.1, D.x0 + 3.2, -5, 0, 1.0, 1.1); gp.rotation.z = Math.atan2(1.4, 3); gp.position.y = 1.2;
     wall(cx - 1, cx + 4.4, D.z0 + 5, D.z1 - 14, 1.85, 4.7, C(0xfafafa)); hbB(0xfafafa, cx, cx + 3.6, D.z0 + 8, D.z1 - 20, 4.7, 6.7); hbB(0x1565c0, cx - 1.1, cx + 4.5, D.z0 + 4.9, D.z1 - 13.9, 4.7, 4.9);
-    for (let z = D.z0 + 7; z < D.z1 - 15; z += 2.6) { hbB(0x4fc3f7, cx - 1.06, cx - 1, z, z + 1.4, 2.9, 3.9); hbB(0x4fc3f7, cx + 4.4, cx + 4.46, z, z + 1.4, 2.9, 3.9); }
+    for (let z = D.z0 + 7; z < D.z1 - 15; z += 2.6) { box(cx - 1.06, cx - 1, z, z + 1.4, 2.9, 3.9, winM); box(cx + 4.4, cx + 4.46, z, z + 1.4, 2.9, 3.9, winM); }
     hbP('a_c8', 0xfdd835, cx + 1.8, 8.6, D.z0 + 12, 1.3, 3.8, 1.3); hbP('a_c8', 0xe53935, cx + 1.8, 10.2, D.z0 + 12, 1.34, 0.7, 1.34); hbP('a_c8', 0xfdd835, cx + 1.8, 8.2, D.z0 + 19, 1.1, 3, 1.1);
     const sun = makeLabel('☀️ Sunny Star', { w: 512, h: 96, size: 50, sx: 6, bg: 'rgba(21,101,192,.9)' }); sun.position.set(cx + 1.8, 12.6, D.z0 + 12); addG(sun);
     thing('sign', cx + 0.4, D.z1 - 11, { y: 1.85, talk: true, r: 2.6, what: '📣 The captain\'s speaker', model: (() => { const g = new THREE.Group(); part('c', C(0x90a4ae), 0, 0.7, 0, 0.07, 1.4, 0.07, g); part('cone', C(0xe53935), 0, 1.5, 0.2, 0.3, 0.6, 0.3, g).rotation.x = -Math.PI / 2; return g; })(), fn: () => dl([['king', 'OUCH, my crown! This bridge has a very low ceiling for a big king... I mean, CAPTAIN!'], ['dusty', 'Tee hee! King Gloop is the captain of the Sunny Star. He left a message before his nap in the park!']]) });
@@ -4889,13 +4913,14 @@ function harborBuild() {
     for (const [x, z, c] of [[299, 9.4, 0xa1784f], [300.6, 10.6, 0x8d6e63], [304.5, 11, 0xa1784f], [291.4, 9.6, 0xe53935], [269.4, -18, 0x1e88e5], [340, -6, 0xfdd835], [340.6, -20, 0xa1784f]]) { hbB(c, x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0.45, 1.3); boxS(x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0, 1.3); }
     for (const [x, z, c, r] of [[236, -27.5, 0xff7043, 0.3], [241, -28, 0x1e88e5, -0.2], [384, -27.5, 0xfdd835, 0.5], [389, -28.5, 0x43a047, 0.1]]) { const k = hbP('s', c, x, terrainH(x, z) + 0.22, z, 0.42, 0.26, 2.1); k.rotation.y = r; hbP('s', 0x37474f, x, terrainH(x, z) + 0.38, z, 0.24, 0.1, 0.5).rotation.y = r; }   // kayaks pulled up on the sand
     for (const [x, z, s] of [[200, -30, 1.1], [212, -40, 0.9], [258, -31, 1], [280, -38, 1.2], [306, -31, 0.9], [314, -39, 1.1], [332, -31, 1], [362, -33, 1.2], [376, -38, 1], [392, -30, 1.1], [405, -41, 0.9], [245, -72, 1], [277, -70, 1.1], [307, -71, 1], [337, -70, 1.2], [368, -68, 1], [186, -62, 1.1], [188, -36, 1]]) hbPalm(x, z, s);
-    for (let i = 0; i < 7; i++) { const x = 186 + i * 31; hbP('a_c8', 0xfafafa, x, 2.2, -43.4, 0.09, 4, 0.09); hbP('s', 0xfff59d, x, 4.3, -43.4, 0.3); }
+    for (let i = 0; i < 7; i++) { const x = 186 + i * 31; hbP('a_c8', 0xfafafa, x, 2.2, -43.4, 0.09, 4, 0.09); }
+    hbLightsPiers();
   });
   region('harbor life', 300, -30, 125, () => {   // the people, the gulls and the bunting: only from close by
+    hbLightsLife();
     for (let i = 0; i < 6; i++) for (let k = 0; k < 6; k++) hbP('oct', [0xe53935, 0xfdd835, 0x1e88e5, 0x43a047][k % 4], 186 + i * 31 + 31 * (k + 0.5) / 6, 3.9 - Math.sin((k + 0.5) / 6 * Math.PI) * 0.5, -43.4, 0.22, 0.3, 0.05);
     npc('hbHank', 303.5, -29, { face: 0.3, fn: () => dl([['hbHank', 'Ahoy, Robo! Welcome to Sunny Harbor! Toot toot! The big ship is the Sunny Star. Walk right on!'], ['hbHank', 'Psst! Sail south to Treasure Isle. X marks the spot!']]) });
-    npc('bolt', 296, -57.6, { face: 0, what: 'Talk to Bolt', fn: () => dl([['bolt', 'Beep boop! Welcome to Bolt\'s Boat Shop! My red speedboat is at the little pier. Borrow it! VROOOM!'], ['bolt', 'Hit a yellow ramp really fast and... WHEEE!']]) });
-    npc('hbSandy', 326, -57.6, { face: 0, fn: () => dl([['hbSandy', 'Sniff sniff! Fish and chips at The Fish Shack! Catch and release, of course.'], ['hbSandy', 'Psst! The seals on Seal Rock say ARF ARF if you say hi!']]) });
+    npc('bolt', 296, -57.6, { face: 0, what: 'Talk to Bolt', fn: () => dl([['bolt', 'Beep boop! You came out here from the city? Me too! I am FAST! Welcome to Bolt\'s Boat Shop! My red speedboat is at the little pier. Borrow it! VROOOM!'], ['bolt', 'Hit a yellow ramp really fast and... WHEEE!']]) });
     for (let i = 0; i < 5; i++) { const b = makeBird(); addG(b); W.birds.push({ m: b, cx: 285 + i * 16, cz: -8 + (i % 2) * 14, r: 7 + i * 2, h: 7 + (i % 3) * 2.5, a: i * 1.3, sp: 0.45 + (i % 3) * 0.12 }); }
   });
   // 🏖️ the long beach east of town
@@ -4909,15 +4934,15 @@ function harborBuild() {
     regionGround(I.x - 22, I.x + 22, I.z - 22, I.z + 22, 2.2, hbPaint('isle')); foam(I, I.r - 1.7, I.r - 0.2); for (const [a, r, s] of [[0.4, 9, 1.2], [1.9, 11, 1], [3.3, 8, 1.1], [4.6, 11, 0.9], [5.6, 5, 1.3]]) hbPalm(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r, s);
     const X = [I.x - 3, I.z + 2], y = terrainH(X[0], X[1]); for (const r of [-1, 1]) { const b = hbB(0xe53935, -1.1, 1.1, -0.18, 0.18, 0, 0.06); b.position.set(X[0], y + 0.05, X[1]); b.rotation.y = r * Math.PI / 4; }
     const ch = new THREE.Group(); part('box', C(0x8d6e63), 0, 0.35, 0, 1.2, 0.7, 0.8, ch); part('box', M.gold, 0, 0.72, 0, 1.26, 0.1, 0.86, ch); part('box', M.gold, 0, 0.4, 0.41, 0.2, 0.3, 0.04, ch);
-    thing('chest', X[0] + 2.2, X[1] - 1.5, { model: ch, talk: true, r: 2.8, what: '❌ Dig for treasure!', fn: () => { if (S.flags.hbTreasure) return dl([['dusty', 'We found this one already! Captain Rocky says there are more islands out there...']]); S.flags.hbTreasure = 1; sfx.pop(); dl([['dusty', 'Psst! Robo! X marks the spot! Dig dig dig...'], ['dusty', 'TREASURE! A whole chest of shiny Robo Bucks! 💎']], () => { addBucks(25, 'treasure!'); saveGame(); }); } });
-    npc('hbRocky', I.x + 9.5, I.z + 3, { face: 1.6, what: 'Talk to Captain Rocky', fn: () => dl([['hbRocky', 'Meow-hoy, Robo! We don\'t fight, we just look for treasure!'], ['hbRocky', S.flags.hbTreasure ? 'You found it! Purrrfect! You are a real treasure cat now.' : 'Psst! Look for the big red X.']]) });
+    thing('chest', X[0] + 2.2, X[1] - 1.5, { model: ch, talk: true, r: 2.8, what: '❌ Dig for treasure!', fn: () => { if (S.flags.hbTreasure) { doneTask('hbgold'); return dl([['dusty', 'We found this one already! Captain Rocky says there are more islands out there...']]); } S.flags.hbTreasure = 1; sfx.pop(); dl([['dusty', 'Psst! Robo! X marks the spot! Dig dig dig...'], ['dusty', 'TREASURE! A whole chest of shiny Robo Bucks! 💎']], () => { addBucks(25, 'treasure!'); setTimeout(() => doneTask('hbgold'), 900); }); } });
+    hbLightsShip(); hbLightsIsle(I); npc('hbRocky', I.x + 9.5, I.z + 3, { face: 1.6, what: 'Talk to Captain Rocky', fn: hbServe(1, () => dl([['hbRocky', 'Meow-hoy, Robo! We don\'t fight, we just look for treasure!'], ['hbRocky', 'I was on the gazebo roof. I saw your boat and I RAN! Cats are very fast.'], ['hbRocky', S.flags.hbTreasure ? 'You found it! Purrrfect! You are a real treasure cat now.' : 'Psst! Look for the big red X.']])) });
     const D = { x0: 440, x1: 447, z0: 104, z1: 122 }, cx = 443.5, br = 0x8d5a34;   // the ship (a deck in SEA.decks so boats bump it)
     hbB(br, D.x0, D.x1, D.z0 + 2, D.z1 - 4, -0.6, 2); hbB(0x6d4c41, D.x0 - 0.1, D.x1 + 0.1, D.z0, D.z0 + 5, -0.6, 3.4); const bw = hbB(br, -2.47, 2.47, -2.47, 2.47, -0.6, 2); bw.rotation.y = Math.PI / 4; bw.position.set(cx, 0.7, D.z1 - 4); hbB(0xfdd835, D.x0 - 0.05, D.x1 + 0.05, D.z0, D.z1 - 4, 1.5, 1.7);
     for (const [z, h] of [[110, 13], [117, 10]]) { hbP('a_c8', 0x5d4037, cx, 2 + h / 2, z, 0.2, h, 0.2); hbB(0xfff8e1, cx - 3.4, cx + 3.4, z + 0.2, z + 0.32, h * 0.45 + 2, h * 0.95 + 1.6); hbB(0xe53935, cx - 3.4, cx + 3.4, z + 0.2, z + 0.34, h * 0.45 + 2, h * 0.45 + 2.5); }
     const fl = makeLabel('🐾', { w: 128, h: 128, size: 96, sx: 2.2, bg: 'rgba(33,33,33,.9)' }); fl.position.set(cx, 16.4, 110); addG(fl);
   }, { r: 26, hello: '❌ Treasure Isle' });
   // 🌴 Palm Beach Island
-  region('Palm Beach Island', 500, 34, 200, () => { const I = SEA.isles[2];
+  region('Palm Beach Island', 500, 34, 200, () => { const I = SEA.isles[2]; hbLightsPalm(I); npc('kid4', 481.5, 30, { face: -1.5, what: 'Talk to Robo Kid', fn: hbServe(3, () => dl([['hbKid', 'I built TWO sandcastles! One for me and one for a crab. Tee hee!']])) }).who = 'hbKid';
     regionGround(I.x - 30, I.x + 30, I.z - 30, I.z + 30, 2.5, hbPaint('isle')); foam(I, I.r - 1.8, I.r - 0.2); for (let i = 0; i < 11; i++) { const a = i * 2.4, r = 5 + natR(i + 60) * 14; hbPalm(I.x + Math.cos(a) * r, I.z + Math.sin(a) * r, 1 + natR(i + 70) * 0.5); }
     for (let i = 0; i < 4; i++) hbP('s', [0xe53935, 0xfdd835, 0x1e88e5, 0xffffff][i], I.x - 6 + i * 3.4, terrainH(I.x - 6 + i * 3.4, I.z + 15) + 0.4, I.z + 15, 0.42);
     for (const [x, z] of [[-4, -12], [8, -16]]) { hbP('a_c8', 0xe6c98a, I.x + x, terrainH(I.x + x, I.z + z) + 0.4, I.z + z, 1.1, 0.8, 1.1); hbP('a_cone8', 0xe6c98a, I.x + x, terrainH(I.x + x, I.z + z) + 1.25, I.z + z, 0.7, 0.9, 0.7); hbP('oct', 0xe53935, I.x + x, terrainH(I.x + x, I.z + z) + 1.95, I.z + z, 0.2, 0.14, 0.03); }
@@ -4926,7 +4951,7 @@ function harborBuild() {
   region('Seal Rock', 318, 150, 200, () => { const I = SEA.isles[3];
     regionGround(I.x - 12, I.x + 12, I.z - 12, I.z + 12, 2, hbPaint('rock')); foam(I, I.r - 1.6, I.r - 0.2); for (let i = 0; i < 5; i++) natRock(I.x + Math.cos(i * 1.3) * 6, I.z + Math.sin(i * 1.3) * 6, 1 + natR(i + 20), terrainH(I.x + Math.cos(i * 1.3) * 6, I.z + Math.sin(i * 1.3) * 6) - 0.2);
     for (let i = 0; i < 3; i++) { const g = new THREE.Group(), x = I.x + Math.cos(i * 2.1 + 0.5) * 2.6, z = I.z + Math.sin(i * 2.1 + 0.5) * 2.6; part('s', C(0x78909c), 0, 0.35, 0, 0.42, 0.36, 0.85, g); const hd = new THREE.Group(); hd.position.set(0, 0.6, 0.6); g.add(hd); part('s', C(0x78909c), 0, 0.3, 0.1, 0.3, 0.3, 0.3, hd); part('s', M.black, 0, 0.28, 0.4, 0.07, 0.07, 0.07, hd); for (const s of [-1, 1]) part('s', M.black, s * 0.13, 0.4, 0.33, 0.045, 0.045, 0.045, hd); g.userData.head = hd; g.position.set(x, terrainH(x, z) - 0.3, z); g.rotation.y = i * 2.1; addG(g); H.seals.push(g); }
-    thing('seals', I.x, I.z, { talk: true, r: 5.5, what: '🦭 Say hi to the seals', fn: () => { sfx.pop(); showMsg('ARF! ARF! ARF! 🦭', 1.8); H.arf = 1.6; } });
+    thing('seals', I.x, I.z, { talk: true, r: 5.5, what: '🦭 Say hi to the seals', fn: hbServe(2, () => { sfx.pop(); showMsg('ARF! ARF! ARF! 🦭', 1.8); H.arf = 1.6; }) });
   }, { r: 13, hello: '🦭 Seal Rock' });
   // out in the bay: jump ramps, buoys, sailboats
   region('bay', 340, 70, 270, () => {
@@ -4935,13 +4960,14 @@ function harborBuild() {
     const fe = hbFerry(); addG(fe); H.sails.push({ m: fe, cx: 262, cz: 205, r: 36, a: 1, sp: 3.4, big: 1 });
     [[290, 84, 24, 0x1e88e5], [404, 34, 20, 0xff7043], [370, 200, 26, 0xfdd835]].forEach(([cx, cz, r, col], i) => { const m = hbSail(col); addG(m); H.sails.push({ m, cx, cz, r, a: i * 2, sp: 2.2 + i * 0.4 }); });
   });
+  hbLifeBuild();   // r17: the job's signs, the secret, Olive at the pier
 }
 function stepHarbor(dt) {
   const H = W.hb, p = PL; if (!H || !p) return; const far = p.x < 90;
   H.speed.mesh.visible = !far || p.bt === H.speed; H.sub.mesh.visible = !far || p.bt === H.sub;
   const under = !!(p.boating && p.bo && p.bo.dz < -0.6); hbSeaM.opacity += ((under ? 0.34 : 0.9) - hbSeaM.opacity) * Math.min(1, dt * 3);   // down in the submarine the water clears
   if (H.olive) { const F = SEA.reef; H.olive.userData.legs.forEach((L, i) => { L.rotation.x = Math.sin(W.t * 1.6 + i * 0.8) * 0.28; }); H.olive.rotation.y = Math.atan2(p.x - F.x, p.z - F.z); for (const f of H.fish) { f.a += dt * f.sp; f.m.position.set(F.x + Math.cos(f.a) * f.r, f.y, F.z + Math.sin(f.a) * f.r); f.m.rotation.y = Math.atan2(-Math.sin(f.a) * f.sp, Math.cos(f.a) * f.sp); }
-    if (under && p.bo.dz < -2.5 && !H.oliveT && !dlg && Math.hypot(p.x - F.x, p.z - F.z) < 11) { H.oliveT = 1; const first = !S.flags.hbOlive; S.flags.hbOlive = 1; sfx.pop(); dl([['hbOlive', 'Blub blub blub! Hello, Robo! Hello, Dusty! I am Olive the Octopus!'], ['hbOlive', 'I have eight arms. That is EIGHT high fives! Splat splat splat splat...'], ['hbOlive', first ? 'Psst! Here is a shiny pearl from the reef. Come back soon!' : 'Come back soon! Blub blub!']], () => { if (first) addBucks(15, 'a pearl!'); saveGame(); }); }
+    if (under && p.bo.dz < -2.5 && !H.oliveT && !S.flags.hbParty && !dlg && Math.hypot(p.x - F.x, p.z - F.z) < 11) { H.oliveT = 1; const first = !S.flags.hbOlive; S.flags.hbOlive = 1; sfx.pop(); dl([['hbOlive', 'Blub blub blub! Hello, Robo! Hello, Dusty! I am Olive the Octopus!'], ['hbOlive', 'I have eight arms. That is EIGHT high fives! Splat splat splat splat...'], ['hbOlive', 'I have never been up to the town. I am a bit shy. Is it nice up there?'], ['hbOlive', first ? 'Psst! Here is a shiny pearl from the reef. Come back soon!' : 'Come back soon! Blub blub!']], () => { if (first) addBucks(15, 'a pearl!'); saveGame(); setTimeout(() => doneTask('hbolive'), 900); }); }
     if (H.oliveT && Math.hypot(p.x - F.x, p.z - F.z) > 30) H.oliveT = 0; } if (p.riding === 'swim') { p.x = Math.min(p.x, SEA.x1); p.z = Math.min(p.z, SEA.z1); }
   H.foamM.opacity = 0.42 + 0.22 * Math.sin(W.t * 1.7);   // the foam at the shore breathes
   if (!S.flags.hbSeen) { if (W.regionAt === 'Sunny Harbor') { S.flags.hbSeen = 1; dustySay('WOW! Sunny Harbor! Boats, a beach and islands! Let\'s explore EVERYTHING!', 6); } else if (p.boating && p.x < 128 && !H.hinted && (H.hintT = (H.hintT || 0) + dt) > 5 && (H.hinted = 1)) dustySay('Psst! Robo! The lake goes all the way out to the SEA now! Sail east, past the lighthouse, to Sunny Harbor! ⚓', 8); }
@@ -4953,7 +4979,7 @@ function stepHarbor(dt) {
   for (const s of H.sails) { s.a += dt * s.sp / s.r; const x = s.cx + Math.cos(s.a) * s.r, z = s.cz + Math.sin(s.a) * s.r; s.m.position.set(x, -0.1 + Math.sin(W.t * 1.3 + s.r) * 0.12, z); s.m.rotation.set(Math.sin(W.t * 1.1 + s.r) * (s.big ? 0.012 : 0.04), Math.atan2(-Math.sin(s.a), Math.cos(s.a)), s.big ? 0 : 0.12); }
   if (H.arf > 0) { H.arf -= dt; if (frameN % 14 === 0) note(520 + (frameN % 28) * 9, 0, 0.08, 'square', 0.05); } H.seals.forEach((g, i) => { g.userData.head.rotation.x = -0.25 + Math.sin(W.t * (H.arf > 0 ? 14 : 1.4) + i * 2) * (H.arf > 0 ? 0.35 : 0.12); });
   if (p.boating && p.bo) { H.rampT -= dt;   // 🚤 a yellow ramp taken fast is a big jump
-    for (const [x, z, f] of HB_RAMPS) if (H.rampT <= 0 && p.bo.h < 0.8 && Math.hypot(p.x - x, p.z - z) < 3 && p.bo.vf > 7 && Math.cos(p.face - f) > 0.5) { p.bo.hv = 5 + p.bo.vf * 0.3; H.rampT = 1.5; sfx.jump(); showMsg(p.bo.vf > 16 ? 'WHEEEEE! 🚤💨' : 'Wheee! 🚤', 1.6); } }
+    for (const [i, [x, z, f]] of HB_RAMPS.entries()) if (H.rampT <= 0 && p.bo.h < 0.8 && Math.hypot(p.x - x, p.z - z) < 3 && p.bo.vf > 7 && Math.cos(p.face - f) > 0.5) { p.bo.hv = 5 + p.bo.vf * 0.3; H.rampT = 1.5; sfx.jump(); showMsg(p.bo.vf > 16 ? 'WHEEEEE! 🚤💨' : 'Wheee! 🚤', 1.6); hbRamp(i); } }
 }
 let hbMiniC = null;
 function harborMiniBase() {   // the map of the bay (the minimap shows it while Robo is east of the hills)
@@ -5099,7 +5125,7 @@ function stepBoots(dt, foot) {
       if (B.fuel <= 0) { B.fuel = 0; B.on = false; B.out = true; showMsg('Pfft! 💨 Down we go!', 1); note(300, 0, 0.3, 'sawtooth', 0.04, 90); } }
     else if (B.out && j && p.vy < -7) p.vy += (-7 - p.vy) * Math.min(1, dt * 6);   // an empty tank still lets him down softly while JUMP is held
   }
-  if (p.ground && !S.flags.bootTip && S.intro && frameN % 60 === 0 && !dlg && tipT <= 0 && !p.driving) { S.flags.bootTip = 1; showTip('🔥 Psst! Hold ' + (touchUI ? 'JUMP' : 'SPACE') + ' in the air: JET BOOTS!', 7); }
+  if (p.ground && !S.flags.bootTip && S.intro && !firstOn() && frameN % 60 === 0 && !dlg && tipT <= 0 && !p.driving) { S.flags.bootTip = 1; showTip('🔥 Psst! Hold ' + (touchUI ? 'JUMP' : 'SPACE') + ' in the air: JET BOOTS!', 7); }
   bootBar();
 }
 function bootsPose() {   // after animRobo (called from ridePose, r05): big flames, legs dangling, arms out for balance. And in the loop he goes round with his car.
@@ -5186,7 +5212,7 @@ function stepDigger(dt) {
 // Canon: Dusty: "if I spin my duster, I can float like a helicopter!" (LORE.md 1). So she built a big one: its rotor blades are three feather dusters.
 // One more ride of r05-fly: PL.riding = 'heli', PL.fl holds its numbers, airFloor / canStand / landRobo / startChute do the landing and the getting out.
 // Hold JUMP = up, hold ACTION = down, let go of both = it HOVERS right there. D-pad = fly and turn. TALK = hop out (on the ground) or jump out with the parachute (it lands itself).
-const HELI = { at: [57.4, 42.6], face: -2.6, top: 74, R: 1.7, seat: 0.52, fwd: 15, back: 7 }; let HELI_KEEP = null;
+const HELI = { at: [58.4, 38.2], face: -2.3, top: 74, R: 1.7, seat: 0.52, fwd: 15, back: 7 }; let HELI_KEEP = null;
 function makeHeli() {
   const g = new THREE.Group(), teal = C(0x26c6da), dark = C(0x00838f), pink = C(0xff80ab), steel = C(0xb0bec5), white = C(0xfafafa), glass = C(0x81d4fa), gold = C(0xffd740);
   part('box', teal, 0, 0.92, 0.1, 1.75, 0.85, 2.5, g); part('box', white, 0, 1.0, 0.1, 1.79, 0.2, 2.52, g); part('box', dark, 0, 0.46, 0.1, 1.5, 0.12, 2.2, g);            // the tub he sits in, with a white stripe
@@ -5232,7 +5258,7 @@ function stepHeli(busy) {
   f.vx += (sx * wantV - f.vx) * k; f.vz += (sz * wantV - f.vz) * k;
   if (G.roof && alt < 0.3) { const [nx, nz] = offRoof(G.roof, p.x, p.z); f.vx += nx * 9 * DT; f.vz += nz * 9 * DT; }
   p.x += f.vx * DT; p.z += f.vz * DT;
-  const q = { x: p.x, z: p.z }; pushOut(q, HELI.R, p.y + 0.3, 3); offFerris(q, 3, p.y); q.x = Math.max(-138, Math.min(138, q.x)); q.z = Math.max(-166, Math.min(92, q.z));
+  const q = { x: p.x, z: p.z }; pushOut(q, HELI.R, p.y + 0.3, 3); offFerris(q, 3, p.y); airBounds(q, p.x);
   const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz); if (d > 1e-4) { const nx = dx / d, nz = dz / d, vn = f.vx * nx + f.vz * nz; if (vn < 0) { f.vx -= nx * vn * 1.4; f.vz -= nz * vn * 1.4; if (vn < -3) { sfx.land(); if (vn < -6) showMsg('Boing! 🚁', 0.7); } } p.x = q.x; p.z = q.z; }
   p.y += f.vy * DT; const F2 = airFloor(p.x, p.z, 1.2, p.y), fh = F2.wet ? F2.h + 0.5 : F2.h;
   if (p.y <= fh) { if (f.vy < -1.5) { sfx.land(); f.px += 0.06; } if (fh - p.y > 0.4 && fh - p.y < 3 && !F2.roof) p.y += (fh - p.y) * 0.25; else p.y = fh; f.vy = Math.max(0, f.vy); }
@@ -5265,6 +5291,475 @@ function stepHeliWorld(dt) {   // every game step, whoever is flying: the rotor,
     if (H.y <= G.h + 0.02 && !G.roof && !G.wet) parkHeli(H.x, G.h, H.z, H.face);
   }
 }
+// ======================= 🟣 GLOOP LAND: "Where everything is squishy, bouncy, and purple" (Ben's Gloop Land: studio/LORE.md) =======================
+// West of Robo City the train line leaves through a cutting in the hills, crosses open country (the Snow Town whistle-stop: a later cycle
+// builds the town) and arrives in Gloop Land: the Goo Castle on its hill with the Tower and its telescope, Gloop Village, the Royal Goo Mart,
+// Goo Swamp and Gloop Hill (sledding). Everything bounces: Jelly Shrooms, the swamp, the castle dance floor, the Gloops themselves.
+// The ground west of x -132 is glTerrain (called from terrainH, p06). Every piece is a region (r11): drawn only when Robo is near.
+// King Gloop is NOT here (he is on vacation on his bench in Robo City): the people are Gloops, Gloop Guard Gus, Goo Mart Gabby, Giggly Gigi and Duke Googool.
+Object.assign(CREW, { glDuke: { name: 'Duke Googool', icon: '🎩' }, glGus: { name: 'Gloop Guard Gus', icon: '💂' }, glGabby: { name: 'Goo Mart Gabby', icon: '🛒' }, glGigi: { name: 'Giggly Gigi', icon: '🛷' }, glGloop: { name: 'A Gloop', icon: '🟣' } });
+const GL = { x1: -335, st: [-392, 62.9], castle: [-505, 20], cH: 13, gate: [-487, 27], hill: { x: -505, z: -100, R: 50, H: 22 }, swamp: { x: -385, z: -28, r: 22 }, mart: [-418, 44], floor: [-491, 11], tower: [-503, 33], towerH: 10, dukeAt: [-490.5, 21],
+  pops: [[-385, -28], [-431, 22], [-462, -66]], pads: [], gloops: [], drops: [], mats: [], night: 0, sled: null, seq: [], shake: 0, hatT: 0, tipT: 0, burstT: 0 };
+const GL_HILLS = [{ x: GL.castle[0], z: GL.castle[1], R: 38, H: GL.cH, flat: 0.6 }, GL.hill, { x: -362, z: 20, R: 14, H: 4 }, { x: -420, z: -70, R: 18, H: 5 }, { x: -350, z: -90, R: 20, H: 6 }, { x: -430, z: -135, R: 24, H: 7 }, { x: -468, z: -22, R: 16, H: 4 }, { x: -372, z: -140, R: 16, H: 4 }];
+TASKS.push(
+  { id: 'glBounce', icon: '🍄', name: 'Boing Boing Boing', text: 'Bounce on 3 Jelly Shrooms in Gloop Land. Everything is bouncy there!', pay: 10, land: 'gloop', at: { x: -398, z: 50, label: '🍄 Jelly Shrooms' } },
+  { id: 'glPop', icon: '🍇', name: 'The Missing Grape Pops', text: 'King Gloop\'s 3 Super Fizzy Grape Pops are gone! Ask Gloop Guard Gus at the Goo Castle.', pay: 15, land: 'gloop', at: { x: GL.gate[0], z: GL.gate[1] + 3, label: '🏰 Goo Castle' } },
+  { id: 'glSled', icon: '🛷', name: 'Gloop Hill Sled Run', text: 'Sled down Gloop Hill with Giggly Gigi. Wheee!', pay: 10, land: 'gloop', at: { x: GL.hill.x + 3, z: GL.hill.z + 3, label: '🛷 Gloop Hill' } });
+addLand({ id: 'gloop', name: 'Gloop Land', icon: '🟣', x: -450, z: -40, r: 170, inside: (x, z) => x < GL.x1 && x > -570, todo: () => glTodo() });
+function glTodo() {   // the next unfinished thing to do in Gloop Land (the compass and Dusty's hint read this: D14)
+  const f = S.flags, T = id => S.tasks[id] === 2;
+  if (!T('glBounce')) return { x: -398, z: 50, label: '🍄 Jelly Shrooms', hint: 'Walk into a Jelly Shroom. BOING! Do 3!' };
+  if (!T('glPop')) { if (!f.glStory) return { x: GL.gate[0], z: GL.gate[1] + 3, label: '🏰 Goo Castle', hint: 'Talk to Gloop Guard Gus at the castle gate.' };
+    if (f.glStory === 1) { const i = [0, 1, 2].find(k => !((f.glPops || 0) >> k & 1)); if (i !== undefined) return { x: GL.pops[i][0], z: GL.pops[i][1], label: '🍇 Grape Pop', hint: 'Find the fizzy purple Grape Pop!' }; }
+    return { x: GL.dukeAt[0], z: GL.dukeAt[1] + 2, label: '🎩 Duke Googool', hint: 'Take the Grape Pops to the tall top hat at the castle.' }; }
+  if (!T('glSled')) return { x: GL.hill.x + 3, z: GL.hill.z + 3, label: '🛷 Gloop Hill', hint: 'Climb Gloop Hill and talk to Giggly Gigi.' };
+  return null;
+}
+function glTerrain(x, z, h) {   // the ground west of the city (x < -132). The track (z 66) is level all the way.
+  const dz = Math.abs(z - PLACE.trainZ), tk = hbSm(dz, 3.2, 11), tk2 = hbSm(dz, 6, 30), ex = Math.max(0, z - 86, -168 - z), ew = hbSm(-x, 132, 152), ez = ex * (1.1 + ew * (-0.25 + 0.45 * Math.sin(x * 0.083 + 1) * Math.cos(x * 0.031))) + Math.sin(x * 0.2) * Math.cos(z * 0.17) * Math.min(ex, 3) + ew * 2.2 * hbSm(ex, 0, 6) * Math.abs(Math.sin(x * 0.11));
+  if (x > -172) { const hr = 15 * Math.sin(Math.PI * (-132 - x) / 40) * tk; return Math.max(h * tk, hr + Math.sin(x * 0.2) * Math.cos(z * 0.17) * Math.min(hr / 1.1, 3), ez); }   // the west ridge, cut through for the train
+  const inn = hbSm(-x, 172, 184), g = hbSm(-x, 330, 348);
+  let c = (0.25 * tk * (1 + Math.sin(x * 0.11) * Math.cos(z * 0.13)) + 1.8 * tk2 * (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05)) ** 2) * inn;   // open country: soft meadows
+  { const d = Math.hypot(x + 262, z - 22) / 30; if (d < 1) { const k = 1 - d; c = Math.max(c, 8 * k * k * (3 - 2 * k)); } }   // the snowy hill at the Snow Town stop
+  if (g > 0) { let q = 0.3 * tk + 0.8 * tk2 * (0.5 + 0.5 * Math.sin(x * 0.09) * Math.cos(z * 0.08));
+    for (const m of GL_HILLS) { const d = Math.hypot(x - m.x, z - m.z) / m.R; if (d < 1) { const k = 1 - d, s = k * k * (3 - 2 * k); q = Math.max(q, m.H * (m.flat ? Math.min(1, s / m.flat) : s)); } }
+    const W2 = GL.swamp, e = Math.hypot(x - W2.x, z - W2.z) / W2.r; if (e < 1) q = Math.min(q, 0.3 - 1.5 * hbSm(1 - e, 0, 0.35));
+    if (x < -550) q = Math.max(q, (-550 - x) * 1.1 * Math.max(tk, hbSm(-x, 554, 558)));
+    c = c + (q - c) * g; }
+  return ex > 0 ? Math.max(c, ez) : c;
+}
+// ---------- the look: glossy jelly that wobbles (one vertex wobble shared by every jelly material) and glows at night ----------
+GEO.gl_md = new THREE.SphereGeometry(1, 16, 11); GEO.gl_lo = new THREE.SphereGeometry(1, 10, 7); GEO.gl_dome = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2); GEO.gl_c = new THREE.CylinderGeometry(1, 1.12, 1, 16); GEO.gl_drip = new THREE.ConeGeometry(1, 1, 16);
+const glMC = {};
+function glJ(color, o = {}) {   // a jelly material: smooth, shiny, a little self-lit; o.glow = how much more it glows at night; o.op = see-through
+  const key = color + '|' + (o.glow || 0) + '|' + (o.op || 1) + '|' + (o.still ? 1 : 0); if (glMC[key]) return glMC[key];
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.16, metalness: 0.08, flatShading: false, emissive: color, emissiveIntensity: 0.14, transparent: !!o.op, opacity: o.op || 1 });
+  m.userData.gl = { base: 0.14, glow: o.glow === undefined ? 0.5 : o.glow };
+  if (!o.still) m.onBeforeCompile = sh => { sh.uniforms.uT = natT; sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float gw = sin(uT * 2.6 + position.x * 0.7 + position.z * 0.6), gh = clamp(position.y, 0.0, 5.0); transformed.x += gw * 0.03 * gh; transformed.z += cos(uT * 2.1 + position.x * 0.5) * 0.024 * gh; transformed.y += gw * 0.03 * min(gh, 2.0);'); };
+  GL.mats.push(m); return glMC[key] = m;
+}
+const glGroundM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0, emissive: 0x7b2ff7, emissiveIntensity: 0 });   // the ground is jelly too: it shines by day and glows a little at night
+glGroundM.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= clamp((vColor.b - vColor.g) * 3.0, 0.0, 1.0);'); };   // only the purple glows: the green edge and the track bed stay dark
+const glLampM = new THREE.PointsMaterial({ map: softTex, size: 5.2, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); glLampM.keepMap = true;
+const glGooM = new THREE.MeshStandardMaterial({ color: 0xa033e8, roughness: 0.05, metalness: 0.25, emissive: 0x7a00d0, emissiveIntensity: 0.22, transparent: true, opacity: 0.72 });
+const GL_COLS = [0x9c4dff, 0xe040fb, 0x7c4dff, 0xff5fd2, 0x5e7bff, 0xb388ff, 0x40e0d0];
+function glHalo(pts) { const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], p[1], p[2]))), col = new Float32Array(pts.length * 3), c = new THREE.Color(); pts.forEach((p, i) => { c.setHex(p[3] || 0xe1a8ff); col.set([c.r, c.g, c.b], i * 3); }); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return addG(new THREE.Points(g, glLampM)); }
+function glTree(x, z, s, i, halo) {   // a bubble tree: a bendy stalk and a bunch of shiny bubbles
+  const y = terrainH(x, z), c = GL_COLS[i % GL_COLS.length], st = addS(part('gl_c', glJ(0x6a3fd0), x, y + s * 1.5, z, 0.16 * s, 3 * s, 0.16 * s)); st.rotation.z = Math.sin(i * 1.7) * 0.12;
+  addS(part('gl_md', glJ(c, { glow: 0.8 }), x, y + s * 3.5, z, 1.15 * s, 1.05 * s, 1.15 * s)); addS(part('gl_lo', glJ(GL_COLS[(i + 2) % 7], { glow: 0.8 }), x + 0.9 * s, y + s * 2.7, z + 0.3 * s, 0.7 * s)); addS(part('gl_lo', glJ(GL_COLS[(i + 4) % 7], { glow: 0.8 }), x - 0.7 * s, y + s * 2.5, z - 0.5 * s, 0.55 * s));
+  if (halo) halo.push([x, y + s * 3.5, z, c]);
+}
+function glHouse(x, z, s, i, halo) {   // a blob house: a jelly dome with a round door, round windows and a drip on top
+  const y = terrainH(x, z), c = GL_COLS[i % 6], win = glJ(0xfff59d, { glow: 2.2, still: 1 });
+  addS(part('gl_dome', glJ(c), x, y, z, 3.2 * s, 3.4 * s, 3.2 * s)); addS(part('gl_c', glJ(0x4a2a9a), x, y + 0.2, z, 3.35 * s, 0.4, 3.35 * s)); addS(part('gl_lo', glJ(GL_COLS[(i + 3) % 6]), x + s, y + 3.3 * s, z - s * 0.4, 0.8 * s)); addS(part('gl_drip', glJ(c), x, y + 3.9 * s, z, 0.5 * s, 1.3 * s, 0.5 * s));
+  const a = i * 2.1 + 0.6, dx = Math.sin(a), dzz = Math.cos(a); addS(part('gl_lo', glJ(0x3b1f7a, { glow: 0 }), x + dx * 3.0 * s, y + 0.9 * s, z + dzz * 3.0 * s, 0.85 * s, 1.15 * s, 0.85 * s));
+  for (const k of [-1, 1]) { const b = a + k * 0.75; addS(part('gl_lo', win, x + Math.sin(b) * 2.85 * s, y + 1.7 * s, z + Math.cos(b) * 2.85 * s, 0.5 * s)); }
+  cylS(x, z, 3.1 * s, y - 1, y + 3 * s); if (halo) halo.push([x + dx * 3.3 * s, y + 1.9 * s, z + dzz * 3.3 * s, 0xffe082]);
+}
+function glShroom(x, z, r, v, col, o = {}) {   // a Jelly Shroom: touch it and BOING. The cap is its own node so it can squash.
+  const y = terrainH(x, z), top = y + r * 0.75; addS(part('gl_c', glJ(0xf3e5f5, { glow: 0.3 }), x, y + r * 0.25, z, r * 0.42, r * 0.5, r * 0.42));
+  const cap = addG(new THREE.Group()); cap.position.set(x, y + r * 0.42, z); part('gl_dome', glJ(col, { glow: 1.1, still: 1 }), 0, 0, 0, r, r * 0.36, r, cap);
+  addS(part('gl_c', glJ(0xfff9c4, { glow: 1.6, still: 1 }), x, y + r * 0.4, z, r * 0.8, r * 0.07, r * 0.8));
+  const P = Object.assign({ x, z, y: top, r, v, cap, s: 0, sv: 0, col, id: GL.pads.length }, o); GL.pads.push(P); return P;
+}
+function glFlat(m) {   // a Gloop that only squashes as a whole: every part straight under the root, then one mesh per material (about 5 draws, not 10)
+  m.updateMatrixWorld(true); const list = []; m.traverse(o => { if (o.isMesh) list.push(o); }); for (const o of list) { const w = o.matrixWorld.clone(); m.add(o); w.decompose(o.position, o.quaternion, o.scale); } for (const c of m.children.slice()) if (!c.isMesh) m.remove(c); m.userData = {}; return compactModel(m);
+}
+function glGloop(x, z, size, col, o = {}) { const m = makeBlob(col, size, Object.assign({ smile: true, glowy: true }, o.look)); const G = { m, x, z, hx: x, hz: z, size, s: 0, sv: 0, t: Math.random() * 6, a: Math.random() * 6, coolT: 0, still: o.still, say: o.say, y0: o.y0 || 0 }; glFlat(m); m.position.set(x, terrainH(x, z) + G.y0, z); addG(m); GL.gloops.push(G); return G; }
+function glSign(text, x, y, z, ry, sx = 5, bg = 'rgba(106,27,154,1)') { const l = flatLabel(text, { w: 768, h: 112, size: 60, sx, bg, noStroke: true }); l.position.set(x, y, z); l.rotation.y = ry; addG(l); const l2 = l.clone(); l2.rotation.y = ry + Math.PI; addG(l2); return l; }
+function glTrack(x0, x1) { const z = PLACE.trainZ; box(x0, x1, z - 1.1, z + 1.1, 0, 0.06, C(0x8d6e63)); for (let x = x0; x < x1; x += 1.6) box(x, x + 0.5, z - 1.4, z + 1.4, 0.04, 0.1, C(0x6d4c41)); for (const s of [-0.8, 0.8]) box(x0, x1, z + s - 0.08, z + s + 0.08, 0.1, 0.22, C(0x9e9e9e)); }
+function glPaint(x, z, y, c) {   // the ground's colours: city green, snow at the whistle-stop, then lilac and grape with pink swirls
+  const n = natN(x, z), f = Math.sin(x * 0.7) * Math.cos(z * 0.6) * 0.025, g = hbSm(-x + n * 6, 322, 350), c2 = glPaint.c;
+  c.setRGB(0.32 + f * 1.6, 0.63 + f * 1.6, 0.28); if (n > 0.2) c.lerp(c2.setRGB(0.48, 0.71, 0.30), Math.min(1, (n - 0.2) * 1.5));
+  if (x > -172 && y > 6) c.lerp(c2.setRGB(0.36, 0.56, 0.30), 0.5);
+  const sd = Math.hypot(x + 256, z - 34); if (sd < 46 + n * 5) c.lerp(c2.setRGB(1.1, 1.12, 1.2), Math.min(1, (46 + n * 5 - sd) / 10));
+  if (g > 0) { const sw = Math.sin(x * 0.16 + Math.sin(z * 0.11) * 2.2) * Math.cos(z * 0.14 + Math.sin(x * 0.07) * 1.8);
+    c2.setRGB(0.80, 0.60, 1.12); if (sw > 0.25) c2.lerp(glPaint.c3.setRGB(1.18, 0.66, 1.0), Math.min(1, (sw - 0.25) * 3)); else if (sw < -0.35) c2.lerp(glPaint.c3.setRGB(0.58, 0.46, 1.1), Math.min(1, (-0.35 - sw) * 3));
+    if (y > 3) c2.lerp(glPaint.c3.setRGB(1.0, 0.72, 1.18), Math.min(0.8, (y - 3) / 10)); const H = GL.hill, hd = Math.hypot(x - H.x, z - H.z) / H.R; if (hd < 1) c2.lerp(glPaint.c3.setRGB(1.02, 0.9, 1.25), Math.min(0.85, (1 - hd) * 2.2));
+    if (y < -0.1) c2.setRGB(0.42, 0.16, 0.62); c.lerp(c2, g); }
+  if (Math.abs(z - PLACE.trainZ) < 2.2) c.lerp(c2.setRGB(0.62, 0.55, 0.47), 0.7);
+}
+glPaint.c = new THREE.Color(); glPaint.c3 = new THREE.Color();
+function gloopBuild() {
+  const z = PLACE.trainZ, far = (x, zz) => Math.abs(zz - z) > 6; GL.pads.length = 0; GL.gloops.length = 0; GL.drops.length = 0; GL.sled = null; GL.seq.length = 0; GL.popT = []; GL.cityHid = false; GL.bounced = {}; GL.shake = 0; renderer.domElement.style.transform = '';
+  W.bounds[0] = -548;
+  region('west ridge', -162, -40, 215, () => { regionGround(-175, -150, -185, 105, 2.5, glPaint); glTrack(-175, -150);
+ });
+  glSign('⬅️ GLOOP LAND 🟣', 21.5, 2.3, z - 4.1, 0, 4.2); glSign('⬅️ SNOW TOWN ❄️', 21.5, 1.55, z - 4.1, 0, 4.2, 'rgba(21,101,192,1)');   // on the city platform: which way the new land is
+  region('country', -255, -40, 232, () => { regionGround(-335, -175, -185, 105, 5, glPaint); glTrack(-335, -175);
+    for (let i = 0; i < 34; i++) { const x = -182 - natR(i + 7) * 140, zz = -150 + natR(i + 31) * 232; if (far(x, zz) && Math.hypot(x + 256, zz - 34) > 40) tree(x, zz, 0.9 + (i % 4) * 0.15); }
+    // ❄️ the Snow Town whistle-stop: the town itself is for a later cycle; the line leaves room for it here
+    box(-262, -240, z - 4.6, z - 1.7, 0, 0.32, C(0xe3f2fd)); boxS(-262, -240, z - 4.6, z - 1.7, -1, 0.32); glSign('❄️ SNOW TOWN', -251, 2.9, z - 4.2, 0, 5.4, 'rgba(21,101,192,1)'); glSign('coming soon! Brrr!', -251, 2.05, z - 4.2, 0, 4.4, 'rgba(21,101,192,1)'); for (const x of [-258.5, -243.5]) box(x - 0.1, x + 0.1, z - 4.3, z - 4.1, 0.32, 2.4, C(0x90a4ae));
+    for (let i = 0; i < 9; i++) { const x = -286 + natR(i + 3) * 60, zz = 6 + natR(i + 60) * 44, y = terrainH(x, zz), s = 1 + (i % 3) * 0.3; addS(part('c', C(0x6d4c41), x, y + 0.5 * s, zz, 0.2 * s, 1 * s, 0.2 * s)); for (let k = 0; k < 3; k++) addS(part('cone', C(k % 2 ? 0xffffff : 0x2e7d32), x, y + (1.5 + k * 0.9) * s, zz, (1.3 - k * 0.3) * s, 1.4 * s, (1.3 - k * 0.3) * s)); }
+    { const x = -247, zz = 56, y = terrainH(x, zz); addS(part('s', C(0xffffff), x, y + 0.6, zz, 0.7)); addS(part('s', C(0xffffff), x, y + 1.5, zz, 0.5)); addS(part('s', C(0xffffff), x, y + 2.2, zz, 0.36)); addS(part('cone', C(0xff7043), x, y + 2.2, zz + 0.4, 0.07, 0.3, 0.07)).rotation.x = Math.PI / 2; addS(part('c', C(0x37474f), x, y + 2.6, zz, 0.3, 0.3, 0.3)); for (const s of [-1, 1]) addS(part('s', M.black, x + s * 0.13, y + 2.3, zz + 0.31, 0.045)); } });
+  region('Gloop Land', -450, -40, 330, () => { regionGround(-570, -335, -185, 105, 3.6, glPaint, glGroundM); glTrack(-570, -335);
+    // the far west tunnel: the line goes on to the Game Factory park (and round the world to Sparkle Lake)
+    { const x = RAIL.wm; for (let i = 0; i < 9; i++) { const a = i / 8 * Math.PI, b = part('box', C(i % 2 ? 0x7e57c2 : 0x9575cd), x, 1.3 + Math.sin(a) * 2.9, z + Math.cos(a) * 2.7, 2.2, 1.15, 1.25); b.rotation.x = -a; addS(b); } addS(part('box', mat(0x15181f, { roughness: 1 }), x - 1.6, 1.9, z, 1.2, 4, 4.6)); }
+    const S2 = GL.swamp, goo = new THREE.Mesh(new THREE.CircleGeometry(S2.r - 1.5, 40), glGooM); goo.rotation.x = -Math.PI / 2; goo.position.set(S2.x, -0.02, S2.z); addG(goo); GL.goo = goo; for (let i = 0; i < 9; i++) { const a = i * 2.4, d = 3 + (i * 5.3) % (S2.r - 6); addS(part('gl_lo', glJ(i % 2 ? 0xea80fc : 0xb388ff, { glow: 1.6, op: 0.75 }), S2.x + Math.sin(a) * d, 0.05, S2.z + Math.cos(a) * d, 0.5 + (i % 3) * 0.35)); }
+  }, { r: 185, hello: '🟣 GLOOP LAND! Where everything is squishy, bouncy, and purple!' });
+  region('goo castle', GL.castle[0], GL.castle[1], 320, () => {   // 🏰 the landmark: seen from the train
+    const [cx, cz] = GL.castle, y = GL.cH, body = glJ(0x8e4dff), pink = glJ(0xe040fb), dark = glJ(0x4a2a9a), gold = mat(0xffd54f, { roughness: 0.25, metalness: 0.6, emissive: 0xffb300, emissiveIntensity: 0.25, flatShading: false }), win = glJ(0xfff59d, { glow: 2.2, still: 1 }), halo = [];
+    addS(part('gl_c', dark, cx, y + 0.5, cz, 13.5, 1, 13.5)); addS(part('gl_dome', body, cx, y + 0.8, cz, 10, 12.5, 10)); addS(part('gl_c', pink, cx, y + 1.6, cz, 10.3, 1.2, 10.3)); addS(part('gl_c', pink, cx, y + 7.3, cz, 8.4, 0.5, 8.4)); cylS(cx, cz, 9.8, y - 2, y + 9); W.roofs && W.roofs.push({ x0: cx - 10, x1: cx + 10, z0: cz - 10, z1: cz + 10, y0: y + 13, y1: y + 12, camY: y + 17 });
+    // King Gloop's crown on top of the keep
+    addS(part('gl_c', gold, cx, y + 13.4, cz, 3.4, 1.6, 3.4)); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; addS(part('gl_drip', gold, cx + Math.sin(a) * 3.0, y + 15.3, cz + Math.cos(a) * 3.0, 0.65, 2.4, 0.65)); addS(part('gl_lo', glJ(i % 2 ? 0xff4081 : 0x40e0d0, { glow: 2, still: 1 }), cx + Math.sin(a) * 3.0, y + 16.7, cz + Math.cos(a) * 3.0, 0.42)); } halo.push([cx, y + 16.5, cz, 0xffd54f]);
+    // the big round door faces the village (south-east), with windows all the way round
+    { const a = 1.2, dx = Math.sin(a), dz = Math.cos(a); addS(part('gl_lo', glJ(0x2a1460, { glow: 0 }), cx + dx * 9.2, y + 2.4, cz + dz * 9.2, 2.3, 3.2, 2.3)); addS(part('tor', gold, cx + dx * 9.9, y + 2.6, cz + dz * 9.9, 2.5, 3.3, 2.5)).rotation.y = a; halo.push([cx + dx * 10.6, y + 3, cz + dz * 10.6, 0xffe082]); }
+    for (let i = 0; i < 10; i++) { const a = 1.9 + i * 0.56, hy = y + 4.6 + (i % 2) * 2.2, rr = 10 * Math.cos(Math.asin(Math.min(0.95, (hy - y - 0.8) / 12.5))) + 0.1; addS(part('gl_lo', win, cx + Math.sin(a) * rr, hy, cz + Math.cos(a) * rr, 0.75)); }
+    // four drippy turrets and THE TOWER (taller, with the telescope on top)
+    [[11.5, -2, 7, pink], [-9.5, 7.5, 6, body], [6, -10.5, 6, pink], [GL.tower[0] - cx, GL.tower[1] - cz, GL.towerH, body]].forEach(([ox, oz, hh, m], i) => { const x = cx + ox, zz = cz + oz, r = i === 3 ? 2.9 : 2;
+      addS(part('gl_c', m, x, y + hh / 2, zz, r, hh, r)); cylS(x, zz, r, y - 3, y + hh); addS(part('gl_c', dark, x, y + hh - 0.25, zz, r + 0.45, 0.5, r + 0.45));
+      if (i < 3) { addS(part('gl_dome', glJ(0xff5fd2), x, y + hh, zz, r + 0.3, r * 1.1, r + 0.3)); addS(part('gl_drip', glJ(0xff5fd2), x, y + hh + r * 1.5, zz, 0.5, 1.6, 0.5)); addS(part('gl_lo', glJ(0xfff59d, { glow: 2.2, still: 1 }), x, y + hh + r * 2.4, zz, 0.32)); halo.push([x, y + hh + r * 2.4, zz, 0xff9df0]); W.roofs && W.roofs.push({ x0: x - r, x1: x + r, z0: zz - r, z1: zz + r, y1: y + hh + 2, camY: y + hh + 5 }); }
+      else { for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; addS(part('gl_lo', pink, x + Math.sin(a) * (r + 0.1), y + hh + 0.2, zz + Math.cos(a) * (r + 0.1), 0.45)); } halo.push([x, y + hh + 2.4, zz, 0x80ffea]); }
+      for (let k = 0; k < 2; k++) addS(part('gl_lo', win, x + Math.sin(0.7 + i) * r * 0.96, y + 2.2 + k * (hh - 4.4), zz + Math.cos(0.7 + i) * r * 0.96, 0.42)); });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283 + 0.2, rr = 16.2 + (i % 2), x = cx + Math.sin(a) * rr, zz = cz + Math.cos(a) * rr; if (Math.hypot(x - GL.floor[0], zz - GL.floor[1]) < 5 || Math.hypot(x - GL.gate[0], zz - GL.gate[1]) < 5 || Math.hypot(x - GL.tower[0], zz - GL.tower[1]) < 8) continue; addS(part('gl_lo', glJ(GL_COLS[i % 7], { glow: 1 }), x, terrainH(x, zz) + 0.5, zz, 0.75, 0.6, 0.75)); }   // a ring of jelly bubbles round the keep: the castle garden
+    glHalo(halo);
+  });
+  region('gloop village', -410, 30, 235, () => { const halo = [];
+    [[-380, 40, 1], [-394, 26, 1.15], [-408, 50, 0.9], [-426, 30, 1.1], [-440, 48, 1], [-372, 52, 0.85], [-412, 14, 0.95], [-446, 22, 0.9], [-360, 32, 1]].forEach(([x, zz, s], i) => glHouse(x, zz, s, i, halo));
+    // 🛒 the Royal Goo Mart: the biggest blob in the village, with a striped awning and a crown on its sign
+    { const [x, zz] = GL.mart, y = terrainH(x, zz); addS(part('gl_dome', glJ(0xff5fd2), x, y, zz, 5, 4.6, 4.4)); addS(part('gl_c', glJ(0x4a2a9a), x, y + 0.2, zz, 5.2, 0.4, 4.6)); cylS(x, zz, 4.5, y - 1, y + 4); for (let k = -2; k <= 2; k++) addS(part('box', C(k % 2 ? 0xffffff : 0xab47bc), x + k * 1.2, y + 2.7, zz + 4.5, 1.2, 0.14, 1.8)).rotation.x = 0.35; addS(part('gl_lo', glJ(0x2a1460, { glow: 0 }), x, y + 1, zz + 4.0, 1.1, 1.5, 0.8)); glSign('👑 ROYAL GOO MART', x, y + 5.6, zz + 1, 0, 5.2, 'rgba(173,20,87,1)'); halo.push([x, y + 3, zz + 5, 0xffe082]); }
+    // 🚉 Gloop Land station: a jelly platform, bubble lamps and a wobbly arch
+    { const x0 = -405, x1 = -379, za = z - 4.6, zb = z - 1.7; box(x0, x1, za, zb, 0, 0.32, C(0xb39ddb)); boxS(x0, x1, za, zb, -1, 0.32); box(x0, x1, zb - 0.35, zb, 0.32, 0.35, C(0xffd54f)); glSign('🟣 GLOOP LAND', -392, 4.3, za + 0.4, 0, 5.4);
+      for (const x of [-401, -383]) { addS(part('gl_c', glJ(0xe040fb), x, 2.1, za + 0.4, 0.22, 3.6, 0.22)); addS(part('gl_lo', glJ(0xfff59d, { glow: 2.2, still: 1 }), x, 4.1, za + 0.4, 0.5)); halo.push([x, 4.1, za + 0.4, 0xfff59d]); }
+      addS(part('tor', glJ(0x9c4dff), -392, 0.3, za + 0.4, 4.2, 4.6, 4)); }
+    for (let i = 0; i < 12; i++) { const x = -372 - (i % 6) * 14.5 + (i % 2) * 5, zz = 57 - Math.floor(i / 6) * 46 - (i % 3) * 4, y = terrainH(x, zz); addS(part('gl_c', glJ(0x6a3fd0), x, y + 1.3, zz, 0.1, 2.6, 0.1)); addS(part('gl_lo', glJ(0xfff59d, { glow: 2.2, still: 1 }), x, y + 2.8, zz, 0.36)); halo.push([x, y + 2.8, zz, i % 2 ? 0xff9df0 : 0xb388ff]); }
+    glHalo(halo);
+  });
+  region('gloop trees', -450, -40, 250, () => { const halo = [];
+    for (let i = 0; i < 46; i++) { const x = -345 - natR(i + 11) * 195, zz = -160 + natR(i + 57) * 235, y = terrainH(x, zz); if (!far(x, zz) || y < 0.1 || Math.hypot(x - GL.castle[0], zz - GL.castle[1]) < 24 || GL.hill.R * 0.8 > Math.hypot(x - GL.hill.x, zz - GL.hill.z) || W.solids.some(s => s.cyl && Math.hypot(x - s.x, zz - s.z) < s.r + 2)) continue; glTree(x, zz, 0.8 + (i % 4) * 0.22, i, i % 3 === 0 ? halo : null); }
+    for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283, x = GL.swamp.x + Math.sin(a) * (GL.swamp.r + 1 + (i % 2)), zz = GL.swamp.z + Math.cos(a) * (GL.swamp.r + 1 + (i % 3)); addS(part('gl_lo', glJ(i % 2 ? 0xd500f9 : 0x7c4dff, { glow: 1.4 }), x, terrainH(x, zz) + 0.2, zz, 0.9 + (i % 3) * 0.4, 0.5, 0.9 + (i % 2) * 0.5)); if (i % 3 === 0) halo.push([x, 1, zz, 0xea80fc]); }
+    glHalo(halo);
+  });
+  region('gloop shrooms', -440, -20, 190, () => { const halo = [];
+    [[-398, 50, 1.6], [-402.5, 46.5, 1.2], [-394, 46, 1.3], [-388, 55, 1.1], [-420, 56, 1.4], [-436, 38, 1.5], [-366, 44, 1.3], [-410, -4, 1.7], [-398, -52, 1.5], [-440, -50, 1.6], [-462, -52, 1.4], [-462, 30, 1.5], [-520, -30, 1.6], [-452, 50, 1.2]].forEach(([x, zz, r], i) => { const P = glShroom(x, zz, r, 19 + r * 3, GL_COLS[(i * 3 + 1) % 7]); halo.push([x, P.y + 0.3, zz, P.col]); });
+    // 💃 the castle dance floor: one great wobbly jelly you can bounce on (the castle's own trampoline)
+    { const [x, zz] = GL.floor, P = glShroom(x, zz, 3.4, 22, 0x40e0d0, { floor: 1 }); halo.push([x, P.y + 0.4, zz, 0x80ffea]); glSign('💃 DANCE FLOOR', x + 1, P.y + 3.4, zz - 4.6, 1.0, 3.6, 'rgba(0,131,143,1)'); }
+    // Psst! the secret shroom behind the Tower: it goes SO high (up to the telescope)
+    { const [x, zz] = GL.tower, P = glShroom(x - 5.2, zz + 2.2, 1.5, 34, 0xffd54f, { secret: 1 }); halo.push([x - 5.2, P.y + 0.3, zz + 2.2, 0xffd54f]); }
+    glHalo(halo);
+  });
+  region('gloop life', -440, -30, 135, () => {
+    [[-396, 40, 0.9], [-414, 30, 1.2], [-432, 54, 0.8], [-378, 22, 1.0], [-404, -52, 0.9], [-470, -40, 1.3]].forEach(([x, zz, s], i) => glGloop(x, zz, s, [0x9c6bff, 0xb388ff, 0xe040fb, 0x7c4dff, 0xff80ab, 0x80deea][i % 6]));
+    // 👑 a wobbly jelly statue of King Gloop in the village (the King himself is on vacation in Robo City): bump it and it says his line
+    { const x = -414, zz = 59, y = terrainH(x, zz); addS(part('gl_c', glJ(0x4a2a9a), x, y + 0.35, zz, 1.25, 0.7, 1.25)); glGloop(x, zz, 1.9, 0xffc93c, { still: 1, y0: 0.7, look: { crown: true, glowy: false }, say: 'BONK! "Ouch, my crown!" 👑 (It is only a jelly statue. Hee hee!)' }).m.rotation.y = 0.5; glSign('👑 KING GLOOP', x, y + 3.5, zz, 0.5, 2.6, 'rgba(173,20,87,1)'); }
+    // 💂 Gloop Guard Gus at the castle gate
+    { const m = makeBlob(0x7e57c2, 1.5, { smile: true }); part('gl_dome', mat(0xffd54f, { roughness: 0.3, metalness: 0.6, flatShading: false }), 0, 1.3, 0, 0.62, 0.5, 0.62, m); part('gl_lo', CG(0xff4081, 0.6), 0, 1.9, 0, 0.14, 0.14, 0.14, m); glFlat(m);
+      GL.gus = thing('gloop', GL.gate[0], GL.gate[1], { model: m, face: 1.2, talk: true, r: 3, solidR: 0.8, what: 'Talk to Gloop Guard Gus', fn: glGus }); }
+    // 🛒 Goo Mart Gabby
+    { const m = makeBlob(0xff80ab, 1.3, { smile: true }); part('box', C(0xffffff), 0, 1.36, 0, 0.5, 0.3, 0.5, m); glFlat(m);
+      thing('gloop', GL.mart[0] + 2.6, GL.mart[1] + 6, { model: m, face: 0, talk: true, r: 3, solidR: 0.7, what: 'Talk to Goo Mart Gabby', fn: glGabby }); }
+    // 🛷 Giggly Gigi and the sled, on top of Gloop Hill
+    { const H = GL.hill, m = glFlat(makeBlob(0x80deea, 0.9, { smile: true, glowy: true })); thing('gloop', H.x - 2, H.z - 1.5, { model: m, face: 0.8, talk: true, r: 3.4, what: '🛷 Sled down Gloop Hill!', fn: glSledStart });
+      const sl = GL.sledM = new THREE.Group(); part('gl_dome', glJ(0xff4081, { glow: 1, still: 1 }), 0, 0.02, 0, 1.0, 0.3, 1.3, sl).rotation.x = Math.PI; part('gl_c', glJ(0xffd54f, { glow: 1, still: 1 }), 0, 0.2, 0, 1.05, 0.12, 1.35, sl); sl.position.set(H.x + 1, H.H + 0.25, H.z + 1); addG(sl); glSign('🛷 GLOOP HILL SLEDS', H.x - 1, H.H + 3.2, H.z - 3.5, 0.6, 4.6, 'rgba(0,131,143,1)');
+      const dm = glJ(0x80ffea, { glow: 2.4, still: 1 }); for (let i = 0; i < 12; i++) { const d = 7 + i * 3.4, a = 0.78 + Math.sin(i * 1.3) * 0.42, x = H.x + Math.sin(a) * d, zz = H.z + Math.cos(a) * d, m2 = addG(part('gl_lo', dm, x, terrainH(x, zz) + 0.8, zz, 0.42, 0.55, 0.42)); m2.visible = false; GL.drops.push({ x, z: zz, m: m2, got: 1 }); } }
+    // 🎩 Duke Googool: King Gloop's cousin, tall top hat, speaks like an English gent
+    { const m = glFlat(makeBlob(0x5e35b1, 2.1, { smile: true })), hat = GL.hat = new THREE.Group(), bk = mat(0x1a1a2e, { roughness: 0.35, flatShading: false }); part('gl_c', bk, 0, 0, 0, 0.78, 0.08, 0.78, hat); part('gl_c', bk, 0, 0.62, 0, 0.5, 1.25, 0.5, hat); part('gl_c', CG(0xe040fb, 0.5), 0, 0.2, 0, 0.53, 0.18, 0.53, hat); hat.position.set(0, 2.02, 0); m.add(hat);
+      part('tor', mat(0xffd54f, { metalness: 0.7, roughness: 0.3 }), 0.36, 1.18, 0.86, 0.2, 0.2, 0.2, m); for (const s of [-1, 1]) part('gl_lo', bk, s * 0.24, 0.86, 0.95, 0.26, 0.07, 0.07, m).rotation.z = s * 0.35; compactModel(hat);
+      const at = S.flags.glStory === 3 ? [GL.floor[0] + 5, GL.floor[1] + 3] : GL.dukeAt; GL.duke = thing('gloop', at[0], at[1], { model: m, face: 0.9, talk: true, r: 3.6, what: 'Talk to Duke Googool', fn: glDuke }); }
+    // 🍇 the three Super Fizzy Grape Pops (they show once Gus has asked for help)
+    GL.pops.forEach(([x, zz], i) => { const g = addG(new THREE.Group()), y = Math.max(0.1, terrainH(x, zz)); part('gl_c', glJ(0x7b1fa2, { glow: 2.2, still: 1 }), 0, 0.5, 0, 0.3, 0.9, 0.3, g); part('gl_c', glJ(0xea80fc, { glow: 2.2, still: 1 }), 0, 1.1, 0, 0.13, 0.35, 0.13, g); part('gl_c', M.gold, 0, 1.32, 0, 0.16, 0.1, 0.16, g); g.position.set(x, y + 0.4, zz); g.visible = false; GL.popT[i] = { x, z: zz, y: y + 0.4, m: g }; });
+    // 🔭 the telescope on top of the Tower (Psst! the secret)
+    { const [x, zz] = GL.tower, y = GL.cH + GL.towerH, m = new THREE.Group(); part('gl_c', M.gold, 0, 0.5, 0, 0.08, 1, 0.08, m); const tb = part('gl_c', glJ(0x40e0d0, { glow: 1.2, still: 1 }), 0, 1.15, 0.2, 0.16, 1.3, 0.2, m); tb.rotation.x = 1.25; tb.rotation.z = 0;
+      thing('scope', x, zz, { y, model: m, face: 1.4, talk: true, r: 2.6, what: '🔭 Look through the telescope', fn: glScope }); }
+  });
+}
+// ---------- the people ----------
+function glGus() {
+  const f = S.flags;
+  if (!f.glStory) return dl([['glGus', 'Blub! Halt! Oh, it is Robo! Gloop gloop!'], ['glGus', 'King Gloop is on vacation in Robo City. But his 3 Super Fizzy Grape Pops are GONE!'], ['glGus', 'Somebody in a tall top hat hid them. Look for the fizzy purple glow!'], ['dusty', 'A mystery! Let\'s find all 3, Robo!']], () => { f.glStory = 1; f.glPops = f.glPops || 0; saveGame(); showMsg('🍇 Find 3 Grape Pops!', 2.4); });
+  if (f.glStory === 1) return dl([['glGus', 'Blub blub! ' + glPopN() + ' of 3 Grape Pops found. One is in Goo Swamp, one is in the village, one is by Gloop Hill!']]);
+  if (f.glStory === 2) return dl([['glGus', 'You found them! Gloop gloop! The tall top hat is right here by the castle. Go and ask him why!']]);
+  dl([['glGus', 'The Duke said sorry! Now he is on the dance floor. Blub blub blub!']]);
+}
+const glPopN = () => [0, 1, 2].filter(k => (S.flags.glPops || 0) >> k & 1).length;
+function glGabby() {
+  dl([['glGabby', 'Welcome to the Royal Goo Mart! Gloop gloop!'], ['glGabby', GL.jellyT > 0 ? 'That Gooberry Jelly makes you EXTRA bouncy! Boing!' : 'Have some Gooberry Jelly. It is free today! It makes you EXTRA bouncy!'], ['glGabby', 'Psst! Behind the castle Tower is a golden shroom. It goes SO high!']], () => { GL.jellyT = 60; sfx.pop(); showMsg('🍇 Gooberry Jelly! EXTRA bouncy!', 2); });
+}
+function glDuke() {
+  const f = S.flags;
+  if (!f.glStory) return dl([['glDuke', 'Good heavens! A robot! Nothing to see here, old chap. Ahem.']]);
+  if (f.glStory === 1) return dl([['glDuke', 'Grape Pops? What Grape Pops? I say, what a splendid day! Ahem.'], ['dusty', 'Hmm. Tall top hat... Let\'s find all 3 pops first, Robo. ' + glPopN() + ' of 3!']]);
+  if (f.glStory === 3) return dl([['glDuke', 'Jolly good to see you, old chap! Hop on the dance floor with me. PLEASE! Thank you!'], ['glDuke', 'Psst! The golden shroom behind the Tower goes up to the telescope. Simply marvelous!']]);
+  dl([['glDuke', 'I say! You found the Grape Pops. Oh dear, oh dear.'], ['dusty', 'Duke Googool! Did YOU hide King Gloop\'s pops?'], ['glDuke', 'Well... yes. I was just jealous of my cousin! Everybody loves King Gloop!'], ['dusty', 'Uh oh. That pop is fizzing. FIZZ... FIZZ...']], () => {
+    GL.hatT = 1.6; sfx.pop(); note(120, 0, 0.25, 'square', 0.12, 60); showMsg('POP! BONK! 🎩', 1.6); const d = GL.duke; for (let i = 0; i < 20; i++) puff(PA, { x: d.x + rnd(0.4), y: d.y + 3, z: d.z + rnd(0.4), vx: rnd(4), vy: 3 + Math.random() * 4, vz: rnd(4), grav: 9, life: 0.9, s0: 0.25, c0: [0.8, 0.3, 1], c1: [1, 0.8, 1] });
+    GL.seq.push({ t: 1.5, fn: () => dl([['glDuke', 'Ouch, my hat! ... Oh. I am terribly sorry, old chaps. I never said please.'], ['dusty', 'Next time, ask. Friends help friends!'], ['glDuke', 'Then PLEASE... may I come to the dance floor? I shall send the pops to my cousin on the Star Train. With a thank-you card!'], ['dusty', 'Yes! Come and bounce with us, Duke Googool!']], () => {
+      f.glStory = 3; doneTask('glPop'); const d2 = GL.duke; d2.x = GL.floor[0] + 5; d2.z = GL.floor[1] + 3; d2.y = terrainH(d2.x, d2.z); d2.mesh.position.set(d2.x, d2.y, d2.z);
+      GL.seq.push({ t: 3.2, fn: () => showTip('💜 Far away in Robo City, King Gloop sips his Super Fizzy Grape Pop...', 3) }, { t: 6, fn: () => { GL.shake = 1.8; showMsg('BUUUUURP!!! 💨', 2); note(70, 0, 1.2, 'sawtooth', 0.2, 38); noise(0, 1.2, 0.12, 180, 'lowpass'); for (const G of GL.gloops) { G.sv = 5; } } }, { t: 8.4, fn: () => showMsg('"Excuse me!" 👑', 2.2) }); }) });
+  });
+}
+function glScope() {   // a look through the telescope: the player pressed the button, the view sweeps over Gloop Land for a few seconds and comes back
+  const first = !S.flags.glScope, [x, z] = GL.tower, y = GL.cH + GL.towerH + 2.6; showMsg('🔭 Gloop Land from the Tower!', 3);
+  startCine({ dur: 7, upd(dt, c) { const k = Math.min(1, c.t / 6.4), e = k * k * (3 - 2 * k); roboMesh.visible = false; c.cam.p.set(x, y, z); c.cam.l.set(-530 + e * 160, 7 - e * 5, -95 + e * 150); },
+    end() { S.flags.glScope = 1; dl([['dusty', 'Wow! You can see all of Gloop Land from up here!'], ['dusty', 'And far, far away is Robo City. King Gloop is on his park bench there. Blub blub blub... Zzz.']], () => { if (first) { addBucks(20, 'Psst! Secret found!'); saveGame(); } }); } });
+}
+function glSledStart() {
+  if (GL.sled) return; const H = GL.hill, p = PL; if (p.holding || p.kitten) return dl([['glGigi', 'Hee hee! Put that down first! Blub!']]);
+  p.x = H.x + 1; p.z = H.z + 1; p.y = terrainH(p.x, p.z); p.vx = p.vy = p.vz = 0; GL.sled = { t: 0, n: 0, vx: 2.4, vz: 2.4 }; for (const d of GL.drops) { d.got = 0; d.m.visible = true; }
+  sfx.star && sfx.star(); showMsg('🛷 WHEEE! Steer to the Goo Drops!', 2); dustySay('Steer left and right! Catch the shiny Goo Drops!', 4);
+}
+function glSledEnd() {
+  const s = GL.sled; GL.sled = null; for (const d of GL.drops) { d.got = 1; d.m.visible = false; } const H = GL.hill; GL.sledM.position.set(H.x + 1, H.H + 0.25, H.z + 1); GL.sledM.rotation.set(0, 0, 0);
+  S.glSledBest = Math.max(S.glSledBest || 0, s.n); addBucks(3 + s.n * 2, '🛷 ' + s.n + ' Goo Drops!'); doneTask('glSled'); showTip('🛷 Giggly Gigi: "Again! Again! Blub blub!" (Best: ' + S.glSledBest + ' Goo Drops)', 5);
+}
+function glBoing(P) {   // a Jelly Shroom throws Robo up (boing: r10); three different shrooms finish the task
+  const p = PL, v = P.v * (GL.jellyT > 0 ? 1.18 : 1); boing(v, p.x, P.y, p.z, P.col); P.s = -0.45; P.sv = 5; GL.bounced = GL.bounced || {}; GL.bounced[P.id] = 1; S.glBoings = (S.glBoings || 0) + 1;
+  if (S.tasks.glBounce !== 2 && Object.keys(GL.bounced).length >= 3) doneTask('glBounce');
+  if (P.secret && !S.flags.glPsst) { S.flags.glPsst = 1; showTip('Psst! You found the secret golden shroom! Hold JUMP to go SO high!', 4); }
+}
+function stepGloopRail(T, p) {   // told once per ride: where the line goes
+  const f = p.fl; if (!f.glA && p.x < -200 && p.x > -300) { f.glA = 1; showTip('❄️ Snow Town whistle-stop! (The town is coming soon. Brrr!)', 3); }
+  if (!f.glB && p.x < -330 && p.x > -400 && T.dir < 0) { f.glB = 1; showTip('🟣 Next stop: GLOOP LAND! Hold ' + (touchUI ? 'JUMP' : 'SPACE') + ' to brake at the station.', 4); }
+}
+function stepGloop(dt) {
+  const p = PL; if (!p) return; const near = p.x < -300;
+  // far out west the old city's moving things (cars, people, boats) are put away too: its baked mesh already is (r11)
+  { const off = !!W.cityOff && p.x < 0; if (off !== GL.cityHid || (off && frameN % 45 === 0)) { GL.cityHid = off; for (const o of W.group.children) { if (o.userData.region) continue; if (off) { if (o.visible && o.position.x > -165 && (o.position.x !== 0 || o.position.z !== 0)) { o.visible = false; o.userData.glHid = 1; } } else if (o.userData.glHid) { o.visible = true; o.userData.glHid = 0; } } } }
+  // night: the jelly glows (cheap: a few shared materials), the lamps' halos come on
+  if (frameN % 6 === 0 || !near) { const want = isNight() ? 1 : 0; GL.night += (want - GL.night) * (near ? 0.08 : 1); if (near || frameN % 60 === 0) { const n = GL.night; for (const m of GL.mats) m.emissiveIntensity = m.userData.gl.base + n * m.userData.gl.glow * 0.5; glLampM.opacity = n * 0.72; glGooM.emissiveIntensity = 0.22 + n * 0.9; glGroundM.emissiveIntensity = n * 0.32; } }
+  if (GL.shake > 0) { GL.shake -= dt; const k = Math.max(0, GL.shake) * 9; renderer.domElement.style.transform = GL.shake > 0 ? 'translate(' + (Math.sin(W.t * 71) * k).toFixed(1) + 'px,' + (Math.cos(W.t * 83) * k).toFixed(1) + 'px)' : ''; }
+  for (let i = GL.seq.length - 1; i >= 0; i--) { const q = GL.seq[i]; if (dlg) continue; q.t -= dt; if (q.t <= 0) { GL.seq.splice(i, 1); q.fn(); } }
+  if (!near) return;
+  if (GL.jellyT > 0) GL.jellyT -= dt;
+  const walk = !p.driving && !p.riding && !p.boating && mode === 'play';
+  // 🍄 Jelly Shrooms: touch one from the side or land on it, and up he goes
+  for (const P of GL.pads) { P.sv += (-P.s * 300 - P.sv * 7) * dt; P.s = Math.max(-0.6, Math.min(0.5, P.s + P.sv * dt)); P.cap.scale.set(1 - P.s * 0.25, 1 + P.s, 1 - P.s * 0.25);
+    if (walk && p.vy <= 0.5 && !p.sit && !p.holding && Math.hypot(p.x - P.x, p.z - P.z) < P.r * 0.95 && p.y < P.y + 0.3 && p.y > P.y - P.r) glBoing(P); }
+  // 🟣 Goo Swamp: nobody sinks, the goo throws him back up
+  { const S2 = GL.swamp; if (walk && p.y < -0.05 && p.vy <= 0 && Math.hypot(p.x - S2.x, p.z - S2.z) < S2.r) { boing(15, p.x, 0, p.z, 0xd500f9); showMsg('SPLOOSH! Boing! 🟣', 1); for (let i = 0; i < 14; i++) puff(PA, { x: p.x + rnd(0.6), y: 0.1, z: p.z + rnd(0.6), vx: rnd(4), vy: 3 + Math.random() * 5, vz: rnd(4), grav: 14, life: 0.8, s0: 0.3, c0: [0.85, 0.2, 1], c1: [1, 0.6, 1] }); }
+    if (GL.goo) GL.goo.position.y = -0.02 + Math.sin(W.t * 1.7) * 0.03; if ((GL.burstT -= dt) < 0 && Math.hypot(p.x - S2.x, p.z - S2.z) < 70) { GL.burstT = 0.5 + Math.random(); const a = Math.random() * 6.283, d = Math.random() * (S2.r - 3); puff(PN, { x: S2.x + Math.sin(a) * d, y: 0.1, z: S2.z + Math.cos(a) * d, vy: 1.2, drag: 0.6, life: 1.4, s0: 0.2, s1: 0.9, c0: [1, 0.6, 1], a0: 0.7 }); } }
+  // the Gloops: they hop about near home, squish when bumped, giggle and bounce Robo off
+  for (const G of GL.gloops) { G.t += dt; G.sv += (-G.s * 160 - G.sv * 6) * dt; G.s = Math.max(-0.5, Math.min(0.6, G.s + G.sv * dt)); if (G.coolT > 0) G.coolT -= dt;
+    const hop = G.still ? 0.06 : Math.max(0, Math.sin(G.t * 2.4)), tx = G.hx + Math.sin(G.t * 0.23 + G.a) * 4.5, tz = G.hz + Math.cos(G.t * 0.19 + G.a * 2) * 4.5; if (hop > 0.05 && !G.still) { G.x += (tx - G.x) * dt * 0.6; G.z += (tz - G.z) * dt * 0.6; }
+    const gy = terrainH(G.x, G.z) + G.y0, sq = 1 + G.s + (G.still ? 0 : hop < 0.05 ? -0.12 : hop * 0.1); G.m.position.set(G.x, gy + (G.still ? 0 : hop * 0.7 * G.size), G.z); G.m.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq)); if (!G.still) G.m.rotation.y = Math.atan2(p.x - G.x, p.z - G.z);
+    if (walk && G.coolT <= 0 && Math.hypot(p.x - G.x, p.z - G.z) < G.size * 0.55 + 0.45 && p.y < gy + G.size * 1.3) { G.coolT = 0.8; G.s = -0.45; G.sv = 4; const d = Math.hypot(p.x - G.x, p.z - G.z) || 1; p.vy = 9.5; p.ground = false; p.vx = (p.x - G.x) / d * 6; p.vz = (p.z - G.z) / d * 6;
+      note(520 + Math.random() * 200, 0, 0.09, 'sine', 0.09, 900); note(700 + Math.random() * 200, 0.1, 0.09, 'sine', 0.08, 1100); note(160, 0, 0.3, 'triangle', 0.12, 500); showMsg(G.say || ['"Blub blub! Hee hee!" 🟣', '"Gloop gloop! Boing!" 🟣', 'SQUISH! "That tickles!" 🟣', '"Again! Again!" 🟣'][(Math.random() * 4) | 0], G.say ? 2.4 : 1.2); } }
+  // 🍇 the Grape Pops
+  if (GL.popT) GL.popT.forEach((q, i) => { const show = S.flags.glStory === 1 && !((S.flags.glPops || 0) >> i & 1); q.m.visible = show; if (!show) return; q.m.position.y = q.y + Math.sin(W.t * 3 + i) * 0.18; q.m.rotation.y = W.t * 1.5;
+    if (walk && Math.hypot(p.x - q.x, p.z - q.z) < 1.7) { S.flags.glPops |= 1 << i; sfx.coin(); roboCheer(); const n = glPopN(); showMsg('🍇 Fizzy Grape Pop! ' + n + ' of 3', 2); if (n === 3) { S.flags.glStory = 2; dustySay('All 3 Grape Pops! Let\'s ask the tall top hat at the Goo Castle!', 5); } saveGame(); } });
+  // 🎩 the Duke's hat goes BONK and comes back down
+  if (GL.hat) { if (GL.hatT > 0) { GL.hatT -= dt; const k = 1 - Math.max(0, GL.hatT) / 1.6; GL.hat.position.y = 2.02 + Math.sin(k * Math.PI) * 2.2; GL.hat.rotation.z = k * Math.PI * 4; } else { GL.hat.position.y = 2.02; GL.hat.rotation.z = 0; }
+    if (GL.duke && GL.duke.model) { const b = S.flags.glStory === 3 ? Math.abs(Math.sin(W.t * 3)) : 0; GL.duke.model.position.y = b * 0.5; GL.duke.model.scale.y = 1 + Math.sin(W.t * 2.2) * 0.03 - b * 0.06; } }
+  // 🛷 the sled run: the hill carries him down, he steers with the stick, Goo Drops on the way
+  const s = GL.sled; if (s) { s.t += dt; const e = 0.8, gx = terrainH(p.x + e, p.z) - terrainH(p.x - e, p.z), gz = terrainH(p.x, p.z + e) - terrainH(p.x, p.z - e);
+    s.vx += (-gx * 11 - s.vx * 0.5) * dt; s.vz += (-gz * 11 - s.vz * 0.5) * dt; const sp = Math.hypot(s.vx, s.vz); if (sp > 15) { s.vx *= 15 / sp; s.vz *= 15 / sp; } p.x += s.vx * dt; p.z += s.vz * dt; pushOut(p, ROBO_R, p.y, ROBO_H); const gy = terrainH(p.x, p.z); if (p.y < gy) p.y = gy;
+    GL.sledM.position.set(p.x, p.y + 0.12, p.z); GL.sledM.rotation.y = Math.atan2(s.vx, s.vz); if (sp > 1) p.face = Math.atan2(s.vx, s.vz); if (frameN % 3 === 0) puff(PN, { x: p.x, y: p.y + 0.1, z: p.z, vx: -s.vx * 0.2 + rnd(1), vy: 1, vz: -s.vz * 0.2 + rnd(1), drag: 1.5, life: 0.6, s0: 0.3, s1: 0.9, c0: [1, 0.85, 1], a0: 0.6 });
+    for (const d of GL.drops) { if (d.got) continue; d.m.rotation.y += dt * 3; if (Math.hypot(p.x - d.x, p.z - d.z) < 2.3) { d.got = 1; d.m.visible = false; s.n++; sfx.coin(); showMsg('💧 ' + s.n + '!', 0.7); } }
+    if ((s.t > 2.5 && (gy < 1.2 || sp < 0.8)) || s.t > 30 || !walk) glSledEnd(); }
+}
+// ======================= THE FIRST MINUTE: what a new game shows and offers =======================
+// A new game opens at Robo's own front door, looking out over the lawn: something to jump on, something to kick, something to fly, and the lake behind (B22).
+// The view is only where it starts: from the first frame the camera is the player's. The offers are the compass's first three goals, in Dusty's voice;
+// they are never in the way: go anywhere else, take a job or tap a task and they are gone for good (S.flags.first: 1 = on, 9 = over).
+const FIRST_VIEW = { x: 48, z: 40.5, face: 1.66, pitch: 0.52 };
+const FIRST = [
+  { at: () => TOY_PADS[0], ok: () => S.flags.pad, label: '⭐ Jump on the star!', say: 'Robo, look! Your SUPER BOUNCY JUMP PAD! Jump on the big ⭐ star!' },
+  { at: () => [W.toys.balls[0].x, W.toys.balls[0].z], ok: () => W.toys.balls[0].kicks > 0, label: '⚽ Kick the ball!', say: 'BOING! Now run into the beach ball. BONK! Kick it as far as you can!' },
+  { at: () => [W.heli.x, W.heli.z], ok: () => S.flags.heli, label: '🚁 Fly the Whirly Duster!', say: 'See my helicopter? I built it! Walk up to it and press TALK. We can FLY!' },
+];
+const firstOn = () => S.flags.first === 1;
+let firstSaid = -1;
+function firstView() {
+  const v = FIRST_VIEW; loadScene('city', [v.x, v.z, v.face]); cam.pitch = v.pitch; S.flags.first = 1; firstSaid = -1;
+}
+const firstStep = () => FIRST.findIndex(q => !q.ok());
+function firstGoal() {   // the compass asks this before the first task of the table (p14)
+  if (!firstOn() || !W.toys) return null; const i = firstStep(); if (i < 0) return null; const q = FIRST[i], a = q.at(); return { x: a[0], z: a[1], label: q.label, hint: q.say };
+}
+function stepFirst() {
+  if (!firstOn() || dlg || fading || cine) return;
+  const over = W.id !== 'city' || S.job || FOCUS || PL.driving || (!PL.riding && Math.hypot(PL.x - FIRST_VIEW.x, PL.z - FIRST_VIEW.z) > 34), i = over ? -1 : firstStep();
+  if (i < 0) { S.flags.first = 9; if (!over) dustySay('WOW! Now you can jump, kick AND fly! Go ANYWHERE! Psst... what is out past the lake?', 8); return; }
+  if (i !== firstSaid && msgT <= 0 && tipT <= 0 && !PL.riding) { firstSaid = i; dustySay(FIRST[i].say, 7); }
+}
+function airBounds(q, x0) {   // where the helicopter may fly: over the old city and its hills, and (cycle 5) out over the whole bay. x0 = where it was
+  const e = x0 > 150; if (e && q.x <= 150 && (q.z > 92 || q.z < -104)) q.x = 150.01; else if (!e && q.x > 150 && q.z < -104) q.x = 150;
+  const E = q.x > 150; q.x = Math.max(-138, Math.min(SEA.x1, q.x)); q.z = Math.max(E ? -104 : -166, Math.min(E ? SEA.z1 : 92, q.z));
+}
+let cityHid = null;   // the W whose moving city things are put away
+function stepFarCity() {   // out at the harbour the old city's baked mesh is already hidden (r11); its walkers, cars, signs and friends were still drawn, 440 draw calls when he looked west
+  const off = !!W.cityOff && PL.x > 0; if (W.id !== 'city' || off === (cityHid === W)) return; cityHid = off ? W : null;
+  const keep = new Set([W.boatT, W.hb && W.hb.speed, W.hb && W.hb.sub, W.carT, W.heli && W.heli.t].filter(Boolean).map(t => t.mesh)); if (W.heli) keep.add(W.heli.m);
+  for (const c of W.group.children) { if (off) { if (c.visible && !keep.has(c) && c.position.x < 140 && c.position.x > -165 && (c.position.x || c.position.z) && !c.isLight && c !== W.moon) { c.userData.farHid = 1; c.visible = false; } } else if (c.userData.farHid) { c.userData.farHid = 0; c.visible = true; } }
+}
+// B23: a game left while swimming goes on swimming, right there (S.swim is written by noteRide, r05)
+function resumeSpot(s) {   // s = S.swim as it was saved (loadScene saves again and clears it)
+  if (W.id === 'city' && W.heli && Math.hypot(PL.x - W.heli.x, PL.z - W.heli.z) < 2.6 && PL.y > 1) { const e = freeNear(W.heli.x - 3.2, W.heli.z - 2); PL.x = e.x; PL.y = e.y; PL.z = e.z; snapCamera(); }   // left while flying over the pad: beside the helicopter, not on top of it
+  if (!s) return; if (W.id === 'city' && waterD(s[0], s[1]) > 0.5) { PL.x = s[0]; PL.z = s[1]; startSwim(); snapCamera(); } }
+// ======================= ⚓ LIFE IN SUNNY HARBOR: its job, its tasks, a shop to go inside, its lights, its secret, and Olive's story =======================
+// r12 builds the bay; this part gives it things to do. harborBuild calls hbLights() and hbLifeBuild(); stepFirst's neighbour stepHarborLife runs every play frame (p15).
+const HB_SHACK = { id: 'fishshack', land: 'harbor', icon: '🐟', name: 'The Fish Shack', x: 322, z: -64, w: 15, d: 9, door: 's', col: 0xb2ebf2, roof: 0xff7043, h: 4.4, outPos: [322, -56.9, 0] };
+LAND_SHOPS.push(HB_SHACK);
+SHOP_HELLO.fishshack = 'Mmm, fish and chips! Sailor Sandy needs a FAST boat driver. Go say hi!';
+CREW.hbKid = { name: 'Robo Kid', icon: '🙂' };
+const HB_ASK = { inShop: 'fishshack', ix: 1.5, iz: -2.2, inLabel: '🐟 Sailor Sandy' };   // inside the shop the arrow goes on to Sailor Sandy
+// ---- the four hungry friends of the Fish Express ----
+const HB_EAT = [
+  { who: 'hbLulu', x: 239.6, z: 19.4, y: 2, name: 'Lighthouse Lulu', at: '💡 Lulu at the lighthouse', yum: 'CRUNCH! Click! Best lunch ever!' },
+  { who: 'hbRocky', x: 429.5, z: 115, y: 1.5, r: 33, name: 'Captain Rocky', at: '🏴‍☠️ Captain Rocky', yum: 'Meow-hoy! FISH! Purrrrfect!' },
+  { who: 'seals', x: 318, z: 150, y: 1.5, name: 'the seals', at: '🦭 The seals', yum: 'ARF ARF! GULP! ARF!' },
+  { who: 'hbKid', x: 481.5, z: 30, y: 1, name: 'Robo Kid', at: '🌴 Robo Kid on Palm Beach', yum: 'YUM! Beach lunch! Thank you!' },
+];
+const HB_TOSS = 17, HB_HOT = 80;   // how far a toss flies, metres; how long the fish stays piping hot, seconds
+JOBS.push({ id: 'fishrun', land: 'harbor', icon: '🐟', name: 'Fish Express', hat: 'cap', text: 'Get the fish boxes at The Fish Shack in Sunny Harbor. TOSS them from a boat to 3 hungry friends!',
+  start: pick => ['crate'].concat(pick(3, HB_EAT.length).map(i => 'eat:' + i)), loc: () => hbJobLoc(), task: 'hbfish', boss: 'hbSandy', again: 'Come back any time for more fish!' });
+TASKS.push(
+  { id: 'hbfish', land: 'harbor', icon: '🐟', name: 'Fish Express', text: 'Ask Sailor Sandy in The Fish Shack for the fish boxes. Then TOSS them from a boat to 3 hungry friends!', pay: 12, at: Object.assign(hbAt(() => ({ x: 322, z: -57, label: '🐟 The Fish Shack' })), HB_ASK) },
+  { id: 'hbramps', land: 'harbor', icon: '🚤', name: 'Three Big WHEEEs', text: 'Jump the red speedboat over all 3 yellow ramps in the bay.', pay: 10, at: hbAt(() => { const i = hbRampNext(); return PL.boating && PL.bt && PL.bt.fast ? { x: HB_RAMPS[i][0], z: HB_RAMPS[i][1], label: '🟨 A yellow ramp' } : { x: W.hb ? W.hb.speed.x : HB_HOME[0], z: W.hb ? W.hb.speed.z : HB_HOME[1], label: '🚤 The speedboat' }; }) },
+  { id: 'hbolive', land: 'harbor', icon: '🐙', name: 'Eight High Fives', text: 'Dive down in the Yellow Submarine and say hello to Olive the Octopus.', pay: 10, at: hbAt(() => PL.boating && PL.bt && PL.bt.sub ? { x: SEA.reef.x, z: SEA.reef.z, label: '🐙 Olive\'s reef' } : { x: W.hb ? W.hb.sub.x : 313.4, z: W.hb ? W.hb.sub.z : 10, label: '🟡 The Yellow Submarine' }) },
+  { id: 'hbgold', land: 'harbor', icon: '❌', name: 'X Marks the Spot', text: 'Sail to Treasure Isle and dig at the big red X.', pay: 8, at: hbAt(() => ({ x: 419, z: 112.5, label: '❌ Treasure Isle' })) },
+);
+function hbAt(f) { return { get x() { return f().x; }, get z() { return f().z; }, get label() { return f().label; } }; }   // a task whose place moves with what he is riding
+const hbReach = e => e.r || HB_TOSS;   // (Captain Rocky is on the far side of his island: a big arm for that one, so any shore will do)
+const hbRampNext = () => { const i = [0, 1, 2].find(k => !S.flags['hbRamp' + k]); return i === undefined ? 0 : i; };
+addLand({ id: 'harbor', name: 'Sunny Harbor', icon: '⚓', x: 330, z: 40, r: 260, inside: x => x > 156, todo() {   // the nearest thing left to do; when the tasks are done, the party; after that, always more fish
+  const p = outXZ(), left = TASKS.filter(q => q.land === 'harbor' && S.tasks[q.id] !== 2); let best = null, bd = 1e9;
+  for (const q of left) { const mine = PL.boating && PL.bt && ((PL.bt.fast && q.id === 'hbramps') || (PL.bt.sub && q.id === 'hbolive')), a = q.at, d = mine ? -1 : Math.hypot(a.x - p[0], a.z - p[1]) - (q === hbLast ? 12 : 0); if (d < bd) { bd = d; best = q; } }   // (12 m of stickiness, so the arrow does not flicker between two)
+  hbLast = best; if (best) return { x: best.at.x, z: best.at.z, label: best.at.label, hint: best.icon + ' ' + best.text, inShop: best.at.inShop, inLabel: best.at.inLabel, ix: best.at.ix, iz: best.at.iz };
+  if (!S.flags.hbParty) return { x: 301, z: -15, label: '🎉 Something BIG at the pier!', hint: 'Psst! Something big is bubbling by the town pier. Let\'s go and see!' };
+  return Object.assign({ x: 322, z: -57, label: '🐟 More Fish Express!', hint: 'Sandy has more fish boxes to toss. ZOOM!' }, HB_ASK);
+} });
+let hbLast = null;
+// ---- 🐟 the Fish Express ----
+const hbLeft = () => (S.job === 'fishrun' && !jobHas('crate') ? S.jobLeft.map(k => +k.split(':')[1]) : []);
+function hbNear() { let b = null, bd = 1e9; const p = outXZ(); for (const i of hbLeft()) { const e = HB_EAT[i], d = Math.hypot(e.x - p[0], e.z - p[1]); if (d < bd) { bd = d; b = e; } } return b ? { e: b, i: HB_EAT.indexOf(b), d: bd } : null; }
+function hbJobLoc() {
+  const door = { scene: 'city', x: 322, z: -57, inShop: 'fishshack', ix: -4.6, iz: -1.2, label: '📦 Fish boxes at The Fish Shack' };
+  if (jobHas('crate')) return door; const n = hbNear(); if (!n) return null;
+  if (W.id === 'city' && !PL.boating && !PL.riding && n.d > 30 && W.hb) return { scene: 'city', x: W.hb.speed.x, z: W.hb.speed.z, label: '🚤 Hop in the speedboat!' };
+  return { scene: 'city', x: n.e.x, z: n.e.z, label: n.e.at };
+}
+function hbStart() { startJob('fishrun'); }
+function hbCrate() {
+  if (jobHas('crate')) { S.hotT = 0; jobDo('crate', '📦 3 hot boxes!'); sfx.sparkle(); return dl([['hbSandy', 'Hot hot HOT! Take my red speedboat. It is at the little pier.'], ['hbSandy', 'Zoom up close and press ' + (touchUI ? 'ACTION' : 'X') + ' to TOSS a box. If it lands in the water, it floats!']]); }
+  if (S.job === 'fishrun') return dl([['hbSandy', 'You have the boxes! Look for the big 🐟 out in the bay. ZOOM!']]);
+  hbStart();
+}
+function hbPrompt() { const n = PL.boating && hbNear(); if (!n || n.d > 45 || (W.hb.toss && W.hb.toss.live)) return ''; return '🐟 ' + (touchUI ? 'ACTION' : 'X') + (n.d < hbReach(n.e) ? ': TOSS the fish!' : ': toss it... a bit closer!'); }
+function hbToss() {   // ACTION in any boat near a hungry friend
+  const n = hbNear(), H = W.hb; if (!n || !H || n.d > 45) return false; if (H.toss && H.toss.live) return true;
+  if (!H.toss) { const g = new THREE.Group(); part('box', C(0xffffff), 0, 0, 0, 0.9, 0.5, 0.7, g); part('box', C(0xff7043), 0, 0.02, 0, 0.94, 0.2, 0.74, g); const f = new THREE.Group(); f.position.y = 0.5; part('s', C(0x4fc3f7), 0, 0, 0, 0.45, 0.24, 0.16, f); part('a_tri', C(0x0288d1), -0.55, 0, 0, 0.24, 0.1, 0.24, f).rotation.x = Math.PI / 2; g.add(f); g.scale.setScalar(1.5); dressShadows(g); addG(g); H.toss = { m: g }; }
+  const T = H.toss, hit = n.d < hbReach(n.e), a = Math.atan2(n.e.x - PL.x, n.e.z - PL.z), far = HB_TOSS - 2, zoom = Math.abs(PL.sp) > 11;
+  Object.assign(T, { live: true, t: 0, hit, zoom, i: n.i, x0: PL.x, z0: PL.z, y0: PL.y + 1.6, x1: hit ? n.e.x : PL.x + Math.sin(a) * far, z1: hit ? n.e.z : PL.z + Math.cos(a) * far, y1: hit ? n.e.y + 1 : 0 }); T.m.visible = true; sfx.whoosh(); roboMesh.userData.castT = 0.5; return true;
+}
+function hbFed(i, how) {   // a friend has the box
+  const e = HB_EAT[i], H = W.hb, t = W.things.find(q => q.who === e.who || (e.who === 'seals' && q.type === 'seals')); if (t && t.model) t.hop = 40; if (e.who === 'seals') H.arf = 1.8; sfx.yum();
+  for (let k = 0; k < 22; k++) puff(PA, { x: e.x, y: e.y + 1.2, z: e.z, vx: rnd(4), vy: 2 + Math.random() * 4, vz: rnd(4), grav: 6, life: 1, s0: 0.4, c0: k % 2 ? [1, 0.6, 0.3] : [1, 0.95, 0.5] });
+  const last = S.jobLeft.length === 1, hot = last && (S.hotT || 0) < HB_HOT; H.fedN = (H.fedN || 0) + 1; if (how === 'zoom') S.bucks += 2;
+  showTip(e.icon2 || '🐟 ' + e.name + ': ' + e.yum, 4); if (hot) S.bucks += 6; jobDo('eat:' + i, how === 'zoom' ? 'ZOOM TOSS! +2 💵' : 'SPLAT! YUM! 🐟'); if (hot) showMsg('STILL HOT! +6 💵', 2);
+}
+const hbServe = (i, talk) => () => { if (hbLeft().includes(i)) return hbFed(i); talk(); };   // on foot: just hand it over
+// ---- the lights ----
+const hbHalo = [], hbPools = [];   // where a lamp glows; one draw for each region
+const hbPoolM = new THREE.MeshBasicMaterial({ map: softTex, color: 0xffc860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); hbPoolM.keepMap = true;   // soft pools of lamplight on the sand, the planks and the water
+const hbLamps = []; let hbLampAt = null;   // where they are: the one real lamp of the scene (fxLight) stands at the nearest
+function hbBulb(x, y, z, r = 0.16) { addS(part('oct', bulbM, x, y, z, r)); }
+function hbPool(x, y, z, sx, sz = sx) { hbPools.push([x, y, z, sx * 1.35, sz * 1.35]); hbLamps.push([x, z]); }
+function hbHalos() {   // the region's halos in one draw, its pools of light in another
+  if (hbHalo.length) addG(new THREE.Points(new THREE.BufferGeometry().setFromPoints(hbHalo.splice(0).map(a => new THREE.Vector3(...a))), haloM));
+  const P = hbPools.splice(0); if (!P.length) return; const pos = [], uv = [], ix = [], g = new THREE.BufferGeometry();
+  P.forEach(([x, y, z, a, b], i) => { pos.push(x - a, y, z - b, x + a, y, z - b, x + a, y, z + b, x - a, y, z + b); uv.push(0, 0, 1, 0, 1, 1, 0, 1); ix.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2); });
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); const m = addG(new THREE.Mesh(g, hbPoolM)); m.userData.noCast = true;
+}
+function hbString(a, b, n, sag) { for (let i = 0; i <= n; i++) { const k = i / n; hbBulb(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k - Math.sin(k * Math.PI) * sag, a[2] + (b[2] - a[2]) * k, 0.15); } }   // a string of bulbs
+function hbLightsTown() {   // in the region 'Sunny Harbor'
+  for (const x of [262, 292, 322, 352]) { hbString([x - 7, 5.05, -59.2], [x + 7, 5.05, -59.2], 14, 0.35); hbPool(x, 0.47, -55.6, 5.5, 3.2); for (const s of [-1, 1]) { hbP('a_c8', 0x37474f, x + s * 1.5, 3, -59.35, 0.08, 0.3, 0.08); addS(part('box', bulbM, x + s * 1.5, 2.75, -59.3, 0.26, 0.34, 0.22)); hbHalo.push([x + s * 1.5, 2.75, -59.1]); } }
+  for (let i = 0; i < 6; i++) { const x = 222 + i * 6.2; addS(part('box', bulbM, x, 2.75, -31.7, 0.24, 0.3, 0.2)); hbPool(x, 0.45, -30.6, 2, 1.6); }
+  for (const z of [-57, -43]) { hbString([196, 7.8, z], [196, 7.8, -50], 6, 0); }
+  const D = SEA.decks.find(k => k.ship), cx = (D.x0 + D.x1) / 2; hbString([cx + 1.5, 3.2, D.z1 - 3], [cx + 1.8, 10.8, D.z0 + 12], 16, 1.6); hbString([cx + 1.8, 10.8, D.z0 + 12], [cx + 1.8, 3, D.z0 + 1], 9, 0.8); for (let z = D.z0 + 2; z < D.z1 - 6; z += 3) { hbBulb(D.x0 + 3.1, 1.62, z, 0.13); hbBulb(D.x1 + 0.1, 1.62, z, 0.13); addS(part('disc', winM, D.x1 + 0.06, 0.55, z, 0.3)).rotation.y = Math.PI / 2; }
+  for (let z = D.z0 + 4; z < D.z1; z += 6) hbPool(D.x0 - 2.2, -0.05, z, 1.6, 2.6);   // the ship's lights on the water
+  hbHalo.push([cx + 1.8, 11, D.z0 + 12]); hbHalos();
+}
+function hbLightsPiers() {   // in the region 'harbor piers'
+  for (let i = 0; i < 7; i++) { const x = 186 + i * 31; addS(part('s', bulbM, x, 4.3, -43.4, 0.34)); hbHalo.push([x, 4.3, -43.4]); hbPool(x, 0.47, -43.6, 4.2, 3.2); }
+  for (const k of SEA.decks) { if (k.ship || k.x0 > 400) continue; const lx = k.x1 - k.x0 > k.z1 - k.z0, L = lx ? k.x1 - k.x0 : k.z1 - k.z0; for (let t = 1; t < L; t += lx ? 5 : 10) for (const s of [0, 1]) { const x = lx ? k.x0 + t : s ? k.x1 : k.x0, z = lx ? (s ? k.z1 : k.z0) : k.z0 + t; hbP('a_c8', 0x37474f, x, 1.75, z, 0.05, 1.0, 0.05); addS(part('box', bulbM, x, 2.35, z, 0.28, 0.36, 0.28)); hbP('a_cone8', 0x37474f, x, 2.64, z, 0.28, 0.22, 0.28); hbHalo.push([x, 2.35, z]); hbPool(x + (lx ? 0 : s ? 1.1 : -1.1), -0.05, z + (lx ? (s ? 1.4 : -1.4) : 0), 1.1, 2.4); if (!lx || s) hbPool(x + (lx ? 0 : s ? -1 : 1), 0.485, z - (lx ? 1 : 0), 1.2); } }
+  hbHalos();
+}
+function hbLightsLife() { for (let i = 0; i < 6; i++) hbString([186 + i * 31, 4.1, -43.4], [217 + i * 31, 4.1, -43.4], 14, 0.5); }   // between the lamp posts, over the flags
+function hbLightsShip() { hbString([443.5, 5, 121], [443.5, 15, 110], 12, 1); hbString([443.5, 15, 110], [443.5, 3.6, 104.4], 8, 0.6); for (const x of [439.95, 447.05]) for (const z of [108, 111, 114]) addS(part('disc', winM, x, 1.1, z, 0.36)).rotation.y = x < 443 ? -Math.PI / 2 : Math.PI / 2; hbHalo.push([443.5, 15, 110]); hbHalos(); }
+function hbLightsIsle(I) { for (const [a, r] of [[0.1, 7], [1.2, 9], [2.4, 7.5], [3.6, 9], [5, 8]]) { const x = I.x + Math.cos(a) * r, z = I.z + Math.sin(a) * r, y = terrainH(x, z); hbP('a_c8', 0x5d4037, x, y + 0.8, z, 0.08, 1.6, 0.08); addS(part('box', bulbM, x, y + 1.75, z, 0.28, 0.36, 0.28)); hbHalo.push([x, y + 1.75, z]); hbPool(x, y + 0.14, z, 2.4); } hbHalos(); }   // Captain Rocky's lanterns
+function hbLightsPalm(I) { for (let i = 0; i < 6; i++) { const a = 2.2 + i * 0.42, x = I.x + Math.cos(a) * 18.5, z = I.z + Math.sin(a) * 18.5, y = terrainH(x, z); hbP('a_c8', 0x8d6e63, x, y + 0.9, z, 0.09, 1.8, 0.09); addS(part('a_cone8', bulbM, x, y + 2.05, z, 0.22, 0.5, 0.22)); hbHalo.push([x, y + 2.05, z]); hbPool(x, y + 0.12, z, 1.8); } hbHalos(); }
+// ---- what stands in the town and the bay ----
+function hbLifeTown() {   // in the region 'Sunny Harbor': the door of The Fish Shack (its place is always known), knock-knocks on the others, the big fish on the roof
+  const t = thing('door', 322, -58.6, { shop: 'fishshack', talk: true, r: 2.2, what: 'Go inside: 🐟 The Fish Shack', fn: () => enterShop('fishshack') }); t.out = HB_SHACK.outPos; HB_SHACK.doorT = t;
+  const f = new THREE.Group(); f.position.set(322, 8.6, -62); part('a_s1', C(0xff7043), 0, 0, 0, 2.3, 1.15, 0.75, f); part('a_tri', C(0xffab40), -2.7, 0, 0, 1.3, 0.35, 1.2, f).rotation.x = Math.PI / 2; part('a_tri', C(0xffab40), 0.1, 1.2, 0, 0.9, 0.25, 0.7, f).rotation.x = Math.PI / 2; part('s', C(0xffffff), 1.4, 0.25, 0.62, 0.32, 0.32, 0.2, f); part('s', C(0x212121), 1.48, 0.25, 0.8, 0.15, 0.15, 0.08, f); hbP('a_c8', 0x5d4037, 322, 7.3, -62, 0.14, 1.6, 0.14); addS(f);
+  const knock = (x, what, line) => thing('sign', x, -58.7, { talk: true, r: 1.9, what: '✊ Knock knock: ' + what, fn: () => { note(180, 0, 0.07, 'square', 0.08); note(180, 0.18, 0.07, 'square', 0.08); dl(line); } });
+  knock(262, 'Harbor Office', [['sign', 'A note on the door: "I am out by the pier. TOOT TOOT! Hank."']]); knock(292, 'Bolt\'s Boat Shop', [['sign', 'A note on the door: "The boats are OUTSIDE, silly! Beep boop! Bolt."']]); knock(352, 'Cruise Terminal', [['sign', 'A note on the door: "The Sunny Star is here! Walk right on from the pier!"']]);
+}
+function hbLifeBuild() {   // things that are not in one region: the fish signs over the hungry friends, Robo Kid, the fizzy bottle, Olive at the pier
+  const H = W.hb; H.eatM = HB_EAT.map(e => { const g = new THREE.Group(); g.position.set(e.x, 0, e.z); const l = makeLabel('🐟', { w: 128, h: 128, size: 96, sx: 3, noStroke: true }); l.position.y = e.y + 4; g.add(l); const b = part('c', addMat(0xffe082, 0.16), 0, 12, 0, 1.6, 24, 1.6, g), r = part('ring', addMat(0xffe082, 0.5), 0, 0.05, 0, hbReach(e), hbReach(e), 1, g); r.rotation.x = -Math.PI / 2; b.userData.noCast = true; g.visible = false; g.userData = { l, r }; addG(g); return g; });
+  // 🍇 the secret: a bottle of Super Fizzy Grape Pop bobs behind the Sunny Star. Nothing points at it.
+  const b = new THREE.Group(); part('c', C(0x8e24aa), 0, 0.5, 0, 0.42, 1.1, 0.42, b); part('cone', C(0x8e24aa), 0, 1.3, 0, 0.42, 0.6, 0.42, b); part('c', C(0xfdd835), 0, 1.6, 0, 0.17, 0.3, 0.17, b); part('c', C(0xffffff), 0, 0.5, 0, 0.44, 0.45, 0.44, b); b.rotation.z = 0.35; H.pop = addG(b); H.popAt = [362, 12]; H.popT = 0;
+  if (S.flags.hbParty) hbPierOlive(0);
+}
+function hbPierOlive(y) {   // 🐙 Olive lives by the town pier now
+  const H = W.hb; const o = hbOlive(); o.scale.setScalar(1.25); o.position.set(308.5, y, -13); addG(o); dressShadows(o); H.pierOlive = o; H.oliveY = y;
+  thing('olive', 302.5, -13, { y: 0.45, anyY: true, talk: true, r: 5, what: '🐙 High five Olive!', fn: () => { hbFive(); } });
+}
+function hbFive() { const H = W.hb; if (H.five > 0) return; H.five = 8; H.fiveT = 0; }
+// ---- 🐟 inside The Fish Shack ----
+INTERIOR.fishshack = () => {
+  room(18, 13, 0xb2ebf2, 0xd7b98a, { title: '🐟 The Fish Shack', accent: 0xff7043 });
+  counter(1.5, -3.4, 7, 0xff7043, 0xfff8e1); npc('hbSandy', 1.5, -4.8, { face: 0, y: 0.45, r: 3.4, fn: talkSandy });
+  for (let i = 0; i < 3; i++) { const x = -0.6 + i * 1.5; addS(part('c', C(0xffffff), x, 1.19, -3.4, 0.45, 0.06, 0.45)); addS(part('a_s1', C(0xffb74d), x - 0.1, 1.32, -3.4, 0.28, 0.12, 0.14)); for (let k = 0; k < 4; k++) addS(part('box', C(0xffe082), x + 0.12 + k * 0.06, 1.3, -3.3 + (k % 2) * 0.08, 0.05, 0.05, 0.3)); }
+  // the fish boxes
+  const cr = station(-4.6, -2.6, '📦 Pick up the fish boxes', () => hbCrate(), { r: 2.6 }); for (const [x, y, z] of [[-0.6, 0.35, 0], [0.6, 0.35, 0], [0, 1.0, 0]]) { part('box', C(0xffffff), x, y, z, 1.05, 0.6, 0.85, cr.mesh); part('box', C(0xff7043), x, y + 0.02, z, 1.08, 0.22, 0.88, cr.mesh); } boxS(-5.8, -3.4, -3.1, -2.1, 0, 1.3); emo(cr, '🐟', 2.1, 1); cr.z = -1.7;
+  // the big tank along the left wall, with fish that follow him
+  wall(-8.8, -7.4, -1.5, 4.5, 0, 0.7, C(0x5d4037)); const tk = part('box', seeMat(0x4fc3f7, 0.35), -8.1, 1.75, 1.5, 1.3, 2.1, 5.8); tk.renderOrder = 6; addG(tk); boxS(-8.8, -7.4, -1.5, 4.5, 0, 2.8); box(-8.85, -7.35, -1.55, 4.55, 2.8, 2.95, C(0x5d4037));
+  W.shackFish = [0xff7043, 0xfdd835, 0xf06292, 0x4dd0e1, 0xffffff].map((c, i) => { const f = new THREE.Group(); part('s', C(c), 0, 0, 0, 0.13, 0.22, 0.34, f); part('a_tri', C(0xff8a65), 0, 0, -0.38, 0.16, 0.04, 0.16, f).rotation.z = Math.PI / 2; for (const s of [-1, 1]) part('s', M.black, s * 0.1, 0.06, 0.2, 0.04, f); addG(f); return { m: f, z: 1.5, y: 1.1 + i * 0.34, i }; });
+  for (let i = 0; i < 6; i++) addS(part('c', C(0x43a047), -8.2 + (i % 2) * 0.3, 1.0 + (i % 3) * 0.1, -1 + i * 1.0, 0.05, 0.8 + (i % 3) * 0.3, 0.05));
+  station(-6.6, 1.5, '🐠 Say hi to the fish', () => { W.fishJoy = 2.5; sfx.splash(); showMsg('BLUB BLUB BLUB! 🫧', 1.6); }, { r: 1.8 });
+  // tables like barrels, rope rings and a wheel on the walls, a bell
+  for (const [x, z] of [[-2.6, 2.6], [4.8, 2.4]]) { addS(part('c', C(0x8d6e63), x, 0.45, z, 0.62, 0.9, 0.62)); addS(part('c', C(0x5d4037), x, 0.45, z, 0.66, 0.1, 0.66)); addS(part('c', C(0xd7a86e), x, 0.95, z, 1.05, 0.1, 1.05)); cylS(x, z, 1.0, 0, 1); for (const s of [-1, 1]) { addS(part('c', C(0x1565c0), x + s * 1.6, 0.3, z, 0.34, 0.6, 0.34)); addS(part('c', C(0xffffff), x + s * 1.6, 0.62, z, 0.38, 0.08, 0.38)); } }
+  for (const [x, c] of [[-1.6, 0xe53935], [6.7, 0x1565c0]]) { const r = addS(part('a_tor', C(c), x, 2.6, -6.3, 0.62)); addS(part('a_tor', C(0xffffff), x, 2.6, -6.26, 0.62)).rotation.z = 0.3; r.scale.z = 0.5; }
+  const w = new THREE.Group(); w.position.set(8.8, 2.3, 1); w.rotation.y = -Math.PI / 2; part('a_tor', C(0x8d6e63), 0, 0, 0, 0.8, 0.8, 0.5, w); for (let i = 0; i < 4; i++) part('box', C(0xa1784f), 0, 0, 0, 0.1, 2.1, 0.1, w).rotation.z = i * Math.PI / 4; addG(w); W.shackWheel = w;
+  station(7.4, 1, '☸️ Spin the ship\'s wheel', () => { W.wheelV = 9; sfx.whoosh(); showMsg('Full speed ahead! ⛵', 1.4); }, { r: 1.8 });
+  const bl = station(6.6, -3.6, '🔔 Ring the lunch bell', () => { sfx.bell(); W.things.forEach(t => { if (t.type === 'npc') t.hop = 40; }); showMsg('DING DING! LUNCH! 🍟', 1.6); }, { r: 2.2 }); part('c', C(0x5d4037), 0, 0.8, 0, 0.09, 1.6, 0.09, bl.mesh); part('a_cone8', M.gold, 0, 1.75, 0, 0.36, 0.5, 0.36, bl.mesh); part('s', M.gold, 0, 1.5, 0, 0.12, bl.mesh);
+};
+function talkSandy() {
+  if (S.job === 'fishrun') return hbCrate2();
+  panel({ title: '🐟 Sailor Sandy', text: 'Sniff sniff! Ahoy, Robo! What would you like?', cols: 3, opts: [{ icon: '🚤', label: 'Fish Express!', sub: 'a job · ' + jobPay('fishrun') + '💵' }, { icon: '🍟', label: 'Fish and chips', sub: 'free for friends' }, { icon: '👋', label: 'Just say hi' }], pick: i => { closePanel();
+    if (i === 0) return hbStart();
+    if (i === 1) { sfx.yum(); showMsg('CRUNCH! CRUNCH! 🍟', 1.8); roboCheer(); for (let k = 0; k < 14; k++) puff(PN, { x: PL.x, y: PL.y + 1.3, z: PL.z, vx: rnd(2), vy: 2, vz: rnd(2), grav: 6, life: 0.8, s0: 0.14, c0: [1, 0.87, 0.5], a0: 1 }); return; }
+    dl([['hbSandy', 'We only catch the fish that WANT to be caught. Catch and release, of course!'], ['hbSandy', 'Psst! A very fizzy bottle fell off the Sunny Star. If you find it... do NOT drink it too fast!']]); } });
+}
+const hbCrate2 = () => (jobHas('crate') ? dl([['hbSandy', 'Take the fish boxes by the wall. Hot hot HOT!']]) : hbCrate());
+// ---- every frame ----
+function stepHarborLife(dt) {
+  if (S.job === 'fishrun' && !jobHas('crate') && !dlg) S.hotT = (S.hotT || 0) + dt;
+  if (W.id === 'fishshack') {
+    if (W.fishJoy > 0) W.fishJoy -= dt; const j = W.fishJoy > 0; if (W.shackFish) for (const f of W.shackFish) { const z = Math.max(-0.9, Math.min(4, PL.z + Math.sin(W.t * 0.5 + f.i * 1.7) * 1.6)), v = z - f.z; f.z += v * Math.min(1, dt * (j ? 4 : 1.2)); f.m.position.set(-8 + Math.sin(W.t * 0.9 + f.i) * 0.2, f.y + (j ? Math.abs(Math.sin(W.t * 9 + f.i)) * 0.5 : Math.sin(W.t * 1.3 + f.i) * 0.08), f.z); f.m.rotation.y = Math.abs(v) < 0.15 ? Math.PI / 2 : v > 0 ? 0 : Math.PI; }
+    if (W.wheelV > 0.01 && W.shackWheel) { W.shackWheel.rotation.z += W.wheelV * dt; W.wheelV *= 1 - Math.min(1, dt); } return; }
+  const H = W.hb; if (W.id !== 'city' || !H || !H.eatM) return; const p = PL, there = p.x > 150;
+  // Captain Rocky is one cat: he runs out here when Robo comes, and back to his gazebo when Robo goes home (B18)
+  for (const t of W.things) if (t.who === 'rocky' || t.who === 'hbRocky') { const on = (t.who === 'hbRocky') === there; if (t.gone === on) { t.gone = !on; t.mesh.visible = on; } else if (t.gone === undefined) t.gone = !on, t.mesh.visible = on; }
+  const left = hbLeft(); H.eatM.forEach((g, i) => { g.visible = left.includes(i); if (g.visible) { g.userData.l.position.y = HB_EAT[i].y + 3.6 + Math.sin(W.t * 3 + i) * 0.6; g.userData.r.material.opacity = 0.35 + Math.sin(W.t * 4) * 0.2; } });
+  const T = H.toss; if (T && T.live) { T.t += dt / 0.95; const k = Math.min(1, T.t); T.m.position.set(T.x0 + (T.x1 - T.x0) * k, T.y0 + (T.y1 - T.y0) * k + Math.sin(k * Math.PI) * 5, T.z0 + (T.z1 - T.z0) * k); T.m.rotation.set(k * 9, k * 6, 0);
+    if (k >= 1) { T.live = false; if (T.hit) { T.m.visible = false; if (left.includes(T.i)) hbFed(T.i, T.zoom ? 'zoom' : ''); } else { sfx.splash(); showMsg('PLOP! It floats! 🐟', 1.4); showTip('🧹 Dusty: I got it back! Scoot closer, into the yellow ring!', 4); T.sinkT = 1.2; for (let i = 0; i < 26; i++) puff(PW, { x: T.x1, y: 0, z: T.z1, vx: rnd(3), vy: 3 + Math.random() * 3, vz: rnd(3), grav: 11, life: 0.8, s0: 0.2, c0: [0.8, 0.94, 1] }); } } }
+  else if (T && T.sinkT > 0) { T.sinkT -= dt; T.m.position.y = Math.sin(W.t * 5) * 0.1; if (T.sinkT <= 0) T.m.visible = false; }
+  hbPoolM.opacity = Math.min(0.6, poolM.opacity * 2.1); hbPoolM.visible = poolM.visible;
+  if (!there) return;
+  if (hbPoolM.opacity > 0.3 && !W.campFire && !cine) { let b = null, bd = 14; for (const q of hbLamps) { const k = Math.hypot(q[0] - p.x, q[1] - p.z); if (k < bd) { bd = k; b = q; } }   // at night the nearest lamp really lights him
+    if (b) { if (!hbLampAt || Math.hypot(hbLampAt[0] - b[0], hbLampAt[1] - b[1]) > 30) hbLampAt = b.slice(); const k = Math.min(1, dt * 3); hbLampAt[0] += (b[0] - hbLampAt[0]) * k; hbLampAt[1] += (b[1] - hbLampAt[1]) * k; fxLight.position.set(hbLampAt[0], 4.2, hbLampAt[1]); fxLight.color.setHex(0xffd28a); fxLight.distance = 26; fxLight.intensity = 1.5 * hbPoolM.opacity * (1 - bd / 15); }
+    else if (p.boating) { fxLight.position.set(p.x + Math.sin(p.face) * 4, 3, p.z + Math.cos(p.face) * 4); fxLight.color.setHex(0xfff3c4); fxLight.distance = 30; fxLight.intensity = 1.1; } }   // out on the dark water: the boat's own lamp
+  // 🍇 the fizzy bottle, and the burp that shakes the whole world
+  const d = Math.hypot(p.x - H.popAt[0], p.z - H.popAt[1]); H.pop.position.set(H.popAt[0], -0.35 + Math.sin(W.t * 1.7) * 0.15, H.popAt[1]); H.pop.rotation.y += dt * 0.5; H.pop.visible = H.popT <= 0; if (H.popT > 0 && d > 40) H.popT = 0;
+  if (H.popT <= 0 && !H.popHint && d < 24) { H.popHint = 1; dustySay('Psst! Robo! What is that purple thing in the water?', 5); }
+  if (H.popT <= 0 && d < 5 && !dlg && !cine) { H.popT = 1; sfx.pop(); const first = !S.flags.hbBurp; dl([['dusty', 'Psst! It\'s King Gloop\'s Super Fizzy Grape Pop!'], ['robo', 'Glug glug glug... uh oh. My tummy is going RUMBLE RUMBLE...']], () => { H.shake = 2.2; hbBurp(); setTimeout(() => { if (mode === 'play' && W.hb === H) dl([['robo', 'Excuse me!'], ['dusty', 'Tee hee! That burp shook the WHOLE WORLD!']], () => { if (first) { S.flags.hbBurp = 1; addBucks(10, 'BURP prize!'); saveGame(); } }); }, 2300); }); }
+  if (H.shake > 0) { H.shake -= dt; if (frameN % 5 === 0) for (const t of W.things) if (t.type === 'npc' && !(t.hop > 0) && Math.hypot(t.x - p.x, t.z - p.z) < 220) t.hop = 30; for (const s of H.sails) s.m.rotation.z += Math.sin(W.t * 30) * 0.25; H.sea.position.y = -0.13 + Math.sin(W.t * 34) * 0.12 * H.shake; if (p.bo && frameN % 20 === 0) p.bo.hv = 2.5; if (H.shake <= 0) H.sea.position.y = -0.13; }
+  // 🐙 Olive's story: when every harbour task is done she is brave enough to come up
+  if (H.olive && S.flags.hbParty) H.olive.visible = false;
+  if (!S.flags.hbParty && !dlg && !cine && !fading && !p.boating && !p.riding && !p.driving && msgT <= 0 && Math.hypot(p.x - 302, p.z + 22) < 38 && TASKS.every(q => q.land !== 'harbor' || S.tasks[q.id] === 2)) { S.flags.hbParty = 1; hbPierOlive(-6); H.rise = 1; showMsg('🫧 Blub... blub... BLUB! 🫧', 2.4); sfx.splash(); saveGame(); }
+  const o = H.pierOlive; if (o) { o.userData.legs.forEach((L, i) => { L.rotation.x = Math.sin(W.t * 1.6 + i * 0.8) * 0.28 - (H.five === i + 1 ? 1.5 * Math.sin(Math.min(1, H.fiveT / 0.3) * Math.PI) : 0); });
+    let da = Math.atan2(p.x - o.position.x, p.z - o.position.z) - o.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); o.rotation.y += da * Math.min(1, dt * 2);
+    if (H.rise) { H.oliveY = Math.min(0, H.oliveY + dt * 2.6); if (frameN % 2) for (let i = 0; i < 3; i++) puff(PW, { x: o.position.x + rnd(2.4), y: 0, z: o.position.z + rnd(2.4), vx: rnd(2), vy: 3 + Math.random() * 4, vz: rnd(2), grav: 10, life: 0.9, s0: 0.22, c0: [0.8, 0.94, 1] });
+      if (H.oliveY >= 0 && !dlg) { H.rise = 0; hbFireworks(12); dl([['hbOlive', 'PEEKABOO! It\'s me, Olive! I came UP! All the way to the TOP!'], ['hbOlive', 'I was too shy to see the town. But you came down to say hi to ME. So I was brave!'], ['hbHank', 'TOOT TOOT! Olive, you can live by our pier for ever and ever!'], ['dusty', 'It\'s okay to be shy. Good friends wait for you.'], ['hbOlive', 'Ready? EIGHT HIGH FIVES!']], () => { hbFive(); H.prize = 1; }); } }
+    o.position.y = H.oliveY + Math.sin(W.t * 1.4) * 0.15; }
+  if (H.five > 0 && !dlg) { H.fiveT += dt; if (H.fiveT > 0.3 && !H.fiveHit) { H.fiveHit = 1; showMsg('SPLAT! High five ' + (9 - H.five) + '! ✋', 0.5); note(260 + (9 - H.five) * 60, 0, 0.12, 'square', 0.06); noise(0, 0.08, 0.08, 1400, 'bandpass'); roboMesh.userData.castT = 0.25; } if (H.fiveT > 0.5) { H.five--; H.fiveT = 0; H.fiveHit = 0; if (!H.five) { roboCheer(); hbFireworks(8); if (H.prize) { H.prize = 0; addBucks(20, 'from everyone in Sunny Harbor!'); saveGame(); } else showMsg('EIGHT! Hooray! 🐙', 1.4); } } }
+  if (H.fw > 0 && (H.fwT = (H.fwT || 0) - dt) <= 0) { H.fw--; H.fwT = 0.32; const x = 312 + rnd(9), y = 7 + Math.random() * 7, z = -4 + rnd(9), c = [[1, 0.4, 0.4], [1, 0.9, 0.3], [0.4, 0.8, 1], [0.6, 1, 0.5], [0.9, 0.5, 1]][H.fw % 5]; note(200, 0, 0.3, 'sine', 0.04, 900); noise(0.25, 0.35, 0.05, 900, 'bandpass'); for (let i = 0; i < 34; i++) { const a = i * 2.4, u = 1 - 2 * (i + 0.5) / 34, r = Math.sqrt(1 - u * u); puff(PA, { x, y, z, vx: Math.cos(a) * r * 9, vy: u * 9, vz: Math.sin(a) * r * 9, grav: 3, drag: 1.2, life: 1.5, s0: 0.9, s1: 0.2, c0: c }); } }
+}
+function hbFireworks(n) { W.hb.fw = n; W.hb.fwT = 0; }
+function hbBurp() { showMsg('BUUUUUUURP!!!', 2.2); for (let i = 0; i < 9; i++) note(95 - i * 5 + (i % 2) * 12, i * 0.22, 0.3, 'sawtooth', 0.12, 60); noise(0, 2, 0.08, 300); for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; puff(PN, { x: PL.x, y: PL.y + 1.2, z: PL.z, vx: Math.sin(a) * 14, vy: 1, vz: Math.cos(a) * 14, drag: 0.6, life: 1.6, s0: 0.5, s1: 2.2, c0: [0.8, 0.6, 1], a0: 0.5 }); } }
+function hbRamp(i) { if (S.flags['hbRamp' + i]) return; S.flags['hbRamp' + i] = 1; const n = [0, 1, 2].filter(k => S.flags['hbRamp' + k]).length; if (n === 3) doneTask('hbramps'); else showTip('🟨 Yellow ramps: ' + n + ' of 3!', 3); }
 // ======================= CAMERA (smooth 3rd-person follow; drag to turn it) =======================
 const cam = { yaw: Math.PI, pitch: 0.42, dist: 9.5, tx: 0, ty: 0, tz: 0, manualT: 0, rush: 0 };
 // 🎥 Ben's idea: change the camera! Tap 🎥 (or press V) to switch views; the mouse wheel zooms too.
@@ -5399,7 +5894,7 @@ function action() {   // ACTION / X: honk, photo, water, fish, fetch... or the s
   actPressed = true;
   try {
     if (PL.driving) return honk();
-    if (PL.boating) return startFishing();
+    if (PL.boating) return hbToss() || startFishing();
     const ph = photoHere(); if (ph) return snapPhoto(ph);
     if (PL.riding) return rideAction();
     const t = nearestTalk();
@@ -5480,13 +5975,26 @@ function meter(o) {
 function meterTick(dt) { if (!meterO) return; meterO.t += dt * meterO.speed; meterO.v = 0.5 - 0.5 * Math.cos(meterO.t * 2.6); $('mNeedle').style.left = (meterO.v * 100) + '%'; }
 function meterStop() { const m = meterO; if (!m || m.t < 0.15) return; meterO = null; $('meter').hidden = true; const ok = m.v >= m.zone[0] && m.v <= m.zone[1]; m.cb(ok); }
 // ---------- messages ----------
-let msgT = 0, tipT = 0;
-function showMsg(t, secs = 1.6) { $('msg').textContent = t; $('msg').style.opacity = 1; msgT = secs; }
-function showTip(t, secs = 5) { $('tip').textContent = t; $('tip').style.opacity = 1; tipT = secs; }
+// One slot at the top of the screen, one thing in it at a time: a shout (short), else a tip, else the compass's goal. The arrow stays beside all of them.
+// A tip waits (its clock too) while a shout is up or somebody is talking. A second tip right behind another one waits its turn instead of wiping it.
+let msgT = 0, tipT = 0, tipAge = 0; const tipQ = [];
+function showMsg(t, secs = 1.6) { const m = $('msg'); if (m.textContent !== t || msgT <= 0) { m.textContent = t; m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; } msgT = secs; }
+function showTip(t, secs = 5) {
+  if (tipT > 0 && $('tip').textContent === t) { tipT = secs; return; }
+  if (tipT > 0 && tipAge < 1.8) { tipQ.push([t, secs]); if (tipQ.length > 2) tipQ.shift(); tipT = Math.min(tipT, Math.max(0.1, 3 - tipAge)); return; }
+  $('tip').textContent = t; tipT = secs; tipAge = 0;
+}
+function clearTop() { msgT = tipT = 0; tipQ.length = 0; }
+function stepTop(dt) {
+  if (msgT > 0) msgT -= dt;
+  else if (tipT > 0 && !dlg) { tipT -= dt; tipAge += dt; if (tipT <= 0 && tipQ.length) { const q = tipQ.shift(); showTip(q[0], q[1]); } }
+  const w = msgT > 0 ? 'msg' : tipT > 0 && !dlg ? 'tip' : 'goal'; if (document.body.dataset.top !== w) document.body.dataset.top = w;
+}
 function dustySay(text, secs = 5) { if (!touchUI) text = text.replace(/press ACTION/g, 'press X').replace(/press TALK/g, 'press ENTER').replace(/ACTION =/g, 'X =').replace(/JUMP =/g, 'SPACE ='); showTip('🧹 Dusty: ' + text, secs); if (dusty) dusty.hop = 30; }
 // ======================= WHERE TO GO NEXT (compass + Dusty's hints) =======================
 function locOf(at) {   // -> { scene, x, z, label }
   const shopLoc = id => { const s = SHOP(id), D = doorOf(s); return { scene: 'city', x: D.x + D.nx * 1.5, z: D.z + D.nz * 1.5, shop: id, label: s.icon + ' ' + s.name }; };
+  if (at && typeof at === 'object' && !Array.isArray(at)) return { scene: 'city', x: at.x, z: at.z, label: at.label };   // a land's own task (LANDS, p04)
   if (Array.isArray(at)) return { scene: 'city', x: at[0], z: at[1], label: '🌳 the park' };
   if (SHOP(at)) return shopLoc(at);
   const M2 = { kitten: [PLACE.kitten, '🐱 Look out west'], crown: [PLACE.crown, '👑 The carnival'], sparks: [[55, 33], '🐶 Sparks'], lake: [[PLACE.lakeDock[0] + 4, 0], '🎣 Sparkle Lake'], carnival: [[PLACE.ferris[0] + 1, PLACE.ferris[1] + 5], '🎡 The carnival'],
@@ -5499,7 +6007,7 @@ function locOf(at) {   // -> { scene, x, z, label }
   return null;
 }
 function jobLoc() {
-  const k = S.jobLeft[0]; if (!k) return null; const [a, b] = k.split(':');
+  const k = S.jobLeft[0]; if (!k) return null; if (JOB(S.job).loc) return JOB(S.job).loc(); const [a, b] = k.split(':');
   if (a === 'bag') return Object.assign(locOf('post'), { label: '👜 Mail bag at the Post Office', inShop: 'post', ix: -3.5, iz: -1.6 });
   if (a === 'pick') return Object.assign(locOf('pizza'), { label: '📦 Pizzas at the Pizza Place', inShop: 'pizza', ix: 4, iz: -1.6 });
   if (a === 'box') { const h = HOUSES[+b]; return { scene: 'city', x: h.box ? h.box.x : h.x, z: h.box ? h.box.z : h.z, label: (S.job === 'pizza' ? '🍕 ' : '📬 ') + CREW[h.who].name + '\'s house' }; }
@@ -5517,19 +6025,29 @@ function getObjective() {
     if (!S.flags.saucerRide) return { x: W.saucerT.x, z: W.saucerT.z, label: '🛸 UFO ride!', hint: 'Ask Mega Saucer for a UFO ride!' };
     return { x: W.rocketT.x, z: W.rocketT.z, label: '🚀 Rocket home', hint: 'Let\'s fly home to Robo City!' };
   }
-  let L = null, hint = '';
+  let L = null, hint = ''; const p = outXZ();
   if (PL.kitten) { L = locOf('pets'); hint = 'Let\'s bring Button home to the Pet Shop!'; }
   else if (S.crown === 1) { L = { scene: 'city', x: -8, z: -13, label: '👑 King Gloop' }; hint = 'Bring the crown back to King Gloop on the park bench!'; }
   else if (S.job) { L = jobLoc(); hint = JOB(S.job).text; }
   else { const f = FOCUS && TASKS.find(q => q.id === FOCUS && S.tasks[q.id] !== 2 && locOf(q.at));   // 🧭 the task Ben tapped in the list
-    const t = f || TASKS.find(q => S.tasks[q.id] !== 2 && locOf(q.at)); if (t) { L = locOf(t.at); hint = t.icon + ' ' + t.text; } }
+    const land = !f && landAt(p[0], p[1]), o = f ? null : W.id === 'city' && firstGoal() || (land && land.todo());   // then the first minute's offers (r16), then what there is to do in the land he stands in
+    const t = f || (!o && !wildAt(p[0], p[1]) && TASKS.find(q => !q.land && S.tasks[q.id] !== 2 && locOf(q.at)));
+    if (o) { L = Object.assign({ scene: 'city' }, o); hint = o.hint; } else if (t) { L = locOf(t.at); hint = t.icon + ' ' + t.text; } else { L = nearestTodo(p[0], p[1]); if (L) hint = L.hint; } }
   if (!L) return null;
   if (W.id !== 'city') {
-    if (L.inShop === W.id && L.ix !== undefined) return { x: L.ix, z: L.iz, label: L.label, hint };
+    if (L.inShop === W.id && L.ix !== undefined) return { x: L.ix, z: L.iz, label: L.inLabel || L.label, hint };
     if (L.shop === W.id || L.inShop === W.id) return null;
     return { x: 0, z: W.room.d / 2 - 0.4, label: '🚪 Outside: ' + L.label, hint };
   }
   return { x: L.x, z: L.z, label: L.label, hint };
+}
+const outXZ = () => { if (W.id === 'city') return [PL.x, PL.z]; const s = SHOP(W.id); return s && s.outPos ? s.outPos : [0, 0]; };   // where he is in the big world, even inside a shop
+const wildAt = (x, z) => x < -128 || x > 134 || z < -76 || z > 98;   // up the mountains, out at sea: outside the old city
+function nearestTodo(x, z) {   // no land, or a land with nothing left: the nearest thing to do anywhere, not the first row of the table
+  let best = null, bd = 1e9; const see = (L, hint) => { if (!L) return; const d = Math.hypot(L.x - x, L.z - z); if (d < bd) { bd = d; best = Object.assign({}, L, { hint }); } };
+  for (const q of TASKS) if (!q.land && S.tasks[q.id] !== 2) see(locOf(q.at), q.icon + ' ' + q.text);
+  for (const l of LANDS) { const o = l.todo(); if (o) see(Object.assign({ scene: 'city' }, o), o.hint); }
+  return best;
 }
 function dustyHint() {
   if (dlg || mode !== 'play') return;
@@ -5539,8 +6057,8 @@ function dustyHint() {
 let hudKey = '';
 const clockIcon = () => W.id === 'station' ? '🚀 Space' : isNight() ? '🌙 Night' : S.time < 0.3 ? '🌅 Morning' : S.time > 0.7 ? '🌇 Evening' : '☀️ Day';
 function hud() {
-  const p = PL, done = TASKS.filter(q => S.tasks[q.id] === 2).length;
-  let tr = `📜 Tasks ${done} / ${TASKS.length} &nbsp;📸 ${PHOTOS.filter(q => S.photos[q.id]).length}/15`;
+  const p = PL, o2 = outXZ(), land = W.id === 'station' ? null : landAt(o2[0], o2[1]), set = TASKS.filter(q => land ? q.land === land.id : !q.land), done = set.filter(q => S.tasks[q.id] === 2).length;   // the counter counts the place he is in
+  let tr = `${land && set.length ? land.icon + ' ' + land.name : '📜 Tasks'} ${done} / ${set.length} &nbsp;📸 ${PHOTOS.filter(q => S.photos[q.id]).length}/15`;
   if (S.job) { const j = JOB(S.job); tr += `<br>${j.icon} <b>${j.name}</b> ${'⭐'.repeat(jobLv(S.job))}<br>Left to do: ${S.jobLeft.length}`; }
   if (S.list && S.tasks.picnic !== 2) tr += '<br>🧺 List: ' + S.list.map(i => (S.cart.includes(i) ? '✅' : '') + FOODS[i][0]).join(' ');   // 💡 Ben couldn't find the list: now it's always on screen
   if (S.pet) tr += `<br>${PET_KINDS[S.pet.kind][0]} ${S.pet.name}`;
@@ -5556,9 +6074,9 @@ function hud() {
   if (PL.holding) pr = '📦 ' + (touchUI ? 'TALK' : 'ENTER') + ': put it down here';
   else if (PL.driving) pr = t ? '💬 ' + (touchUI ? 'TALK' : 'ENTER') + ': ' + t.what : (touchUI ? 'TALK' : 'ENTER') + ': get out';
   else if (PL.riding) pr = ridePrompt();
-  else if (PL.boating && !t) pr = (touchUI ? 'TALK' : 'ENTER') + ': get out · ' + (touchUI ? 'ACTION' : 'X') + ': fish 🎣';
+  else if (PL.boating && !t) pr = hbPrompt() || (touchUI ? 'TALK' : 'ENTER') + ': get out · ' + (touchUI ? 'ACTION' : 'X') + ': fish 🎣';
   else if (t) pr = '💬 ' + (touchUI ? 'TALK' : 'ENTER') + ': ' + t.what;
-  if (ph && !PL.driving) pr = '📸 ' + (touchUI ? 'ACTION' : 'X') + ': snap a photo!' + (pr ? ' · ' + pr : '');
+  if (ph && !PL.driving && !PL.boating) pr = '📸 ' + (touchUI ? 'ACTION' : 'X') + ': snap a photo!' + (pr ? ' · ' + pr : '');
   $('prompt').hidden = !pr; if (pr) $('prompt').textContent = pr;
   drawMini(o);
 }
@@ -5579,7 +6097,7 @@ function drawMiniBase() {
 function drawMini(o) {
   const bay = W.id === 'city' && PL.x > 152, g = mctx, v = bay ? HB_MINI : miniView, P = (x, z) => [75 + (x - v.cx) * v.s, 75 + (z - v.cz) * v.s];   // east of the hills the map is the map of the bay (r12)
   g.clearRect(0, 0, 150, 150); g.drawImage(bay ? harborMiniBase() : miniBase, 0, 0);
-  if (o) { const [x, y] = P(o.x, o.z); g.fillStyle = Math.floor(W.t * 3) % 2 ? '#fff' : '#ffeb3b'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('⭐', x, y); }
+  if (o) { let [x, y] = P(o.x, o.z); x = Math.max(9, Math.min(141, x)); y = Math.max(9, Math.min(141, y)); g.fillStyle = Math.floor(W.t * 3) % 2 ? '#fff' : '#ffeb3b'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('⭐', x, y); }
   if (W.id === 'city') miniRides(g, P);
   g.save(); const [rx, ry] = P(PL.x, PL.z); g.translate(rx, ry); g.rotate(-PL.face + Math.PI); g.fillStyle = '#40c4ff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(-5, 5); g.closePath(); g.fill(); g.stroke(); g.restore();
@@ -5599,9 +6117,11 @@ let logFrom = 'play';
 function openLog() {
   if (mode === 'play' && (dlg || cine)) return;
   logFrom = mode; mode = 'log'; keys.clear(); $('pause').hidden = true; if (PAN) closePanel();
-  let h = `<div>💵 ${S.bucks} Robo Bucks &nbsp; ✅ ${TASKS.filter(q => S.tasks[q.id] === 2).length} / ${TASKS.length} tasks &nbsp; 🏪 ${SHOPS.filter(s => S.visited[s.id]).length} / ${SHOPS.length} shops visited</div><h3>📜 Tasks</h3>`;
+  let h = `<div>💵 ${S.bucks} Robo Bucks &nbsp; ✅ ${TASKS.filter(q => S.tasks[q.id] === 2).length} / ${TASKS.length} tasks &nbsp; 🏪 ${SHOPS.filter(s => S.visited[s.id]).length} / ${SHOPS.length} shops visited</div>`;
   h += '<div style="color:#9fdcff">🧭 Tap a task to make the arrow point there!</div>';
-  h += TASKS.map(q => `<div class="logTask" data-task="${q.id}" style="cursor:pointer;padding:3px 6px;border-radius:8px;${FOCUS === q.id ? 'background:#fff59d' : ''}">${S.tasks[q.id] === 2 ? '✅' : '⬜'} ${q.icon} <b>${q.name}</b>: ${q.text} <small>(+${q.pay} 💵)</small>${FOCUS === q.id ? ' 🧭' : ''}</div>`).join('');
+  const row = q => `<div class="logTask" data-task="${q.id}" style="cursor:pointer;padding:3px 6px;border-radius:8px;${FOCUS === q.id ? 'background:#fff59d' : ''}">${S.tasks[q.id] === 2 ? '✅' : '⬜'} ${q.icon} <b>${q.name}</b>: ${q.text} <small>(+${q.pay} 💵)</small>${FOCUS === q.id ? ' 🧭' : ''}</div>`;
+  const o2 = outXZ(), here = W.id === 'station' ? null : landAt(o2[0], o2[1]), groups = LANDS.map(l => [l.id, l.icon + ' ' + l.name]).sort((a, b) => (here && b[0] === here.id) - (here && a[0] === here.id)); groups.splice(here ? 1 : 0, 0, [undefined, '📜 Robo City']);   // the place he is in comes first
+  for (const [id, name] of groups) { const set = TASKS.filter(q => q.land === id); if (set.length) h += `<h3>${name} <small>${set.filter(q => S.tasks[q.id] === 2).length} / ${set.length}</small></h3>` + set.map(row).join(''); }
   h += '<h3>💼 Jobs</h3>' + JOBS.map(j => `${j.icon} <b>${j.name}</b> ${'⭐'.repeat(jobLv(j.id))} · ${S.jobs[j.id] || 0} shifts · pays ${jobPay(j.id)} 💵`).join('<br>');
   h += '<h3>🏪 Shops</h3>' + SHOPS.map(s => (S.visited[s.id] ? '✅' : '⬜') + ' ' + s.icon + ' ' + s.name).join(' &nbsp; ');
   $('logBody').innerHTML = h; $('log').hidden = false;
@@ -5670,10 +6190,10 @@ function stepSun(dt) {   // each frame: aim the sun and keep its shadow box roun
   easeOff(dt); shadow.material.opacity = sun.castShadow ? 0.16 : 0.3;   // the little dark disc still shows where Robo will land
 }
 // ======================= TITLE + CREDITS =======================
-function setHud(on) { ['hud', 'compass', 'topR'].forEach(i => $(i).hidden = !on); }
+function setHud(on) { ['hud', 'compass', 'topR', 'top'].forEach(i => $(i).hidden = !on); }
 let titleSel = 0, askNew = 0;
 function goTitle() {
-  mode = 'title'; keys.clear(); dlg = null; dlgQ.length = 0; $('dlg').hidden = true; if (PAN) closePanel(); cine = null;
+  mode = 'title'; clearTop(); keys.clear(); dlg = null; dlgQ.length = 0; $('dlg').hidden = true; if (PAN) closePanel(); cine = null;
   ['pause', 'log', 'album', 'credits'].forEach(i => $(i).hidden = true); $('title').hidden = false; setHud(false); $('prompt').hidden = true;
   const sv = readSave(); $('contBtn').hidden = !sv; titleSel = sv ? 0 : 1; askNew = 0; showTitleSel();
   S = sv ? JSON.parse(JSON.stringify(sv)) : freshSave(); loadScene('city', [-2, 6, Math.PI], true); setSong('city'); cam.yaw = 0.5; cam.pitch = 0.5;
@@ -5690,7 +6210,7 @@ function startGame(fresh) {
   S = fresh ? freshSave() : (readSave() || freshSave());
   $('title').hidden = true; setHud(true); mode = 'play';
   const sc = S.scene && (INTERIOR[S.scene] || S.scene === 'station') ? S.scene : 'city';
-  loadScene(sc);
+  if (S.intro) { const sw = S.swim; loadScene(sc); resumeSpot(sw); } else firstView();   // a new game opens looking out over his front lawn (r16)
   if (!S.intro) { S.intro = true; saveGame(); dl([['dusty', 'Welcome to ROBO CITY, Robo! This is our house, and that\'s the whole city out there!'], ['dusty', 'There are shops to go inside, jobs at City Hall, friends to help, and a Photo Hunt! And you can DRIVE anything you see: cars, the train, the big balloon, even the rocket!'], ['dusty', 'Press 💡 Dusty any time and I\'ll tell you where to go next. The ⭐ on the compass shows the way!']]); }
 }
 $('contBtn').onclick = () => startGame(false);
@@ -5742,8 +6262,7 @@ function frame(dt) {
   updatePool(PA, dt); updatePool(PN, dt); updatePool(PW, dt);
   skyBall.position.copy(camera.position); starPts.position.copy(camera.position);
   if (cine && cine.space !== undefined) { const k = cine.space; skyMat.uniforms.top.value.lerp(new THREE.Color(STATION.sky[1]), k * 0.1); skyMat.uniforms.bot.value.lerp(new THREE.Color(STATION.sky[0]), k * 0.1); starPts.visible = starPts.visible || k > 0.4; }
-  if (msgT > 0 && (msgT -= dt) <= 0) $('msg').style.opacity = 0;
-  if (tipT > 0 && (tipT -= dt) <= 0) $('tip').style.opacity = 0;
+  if (mode === 'play') { stepTop(dt); stepFirst(); stepHarborLife(dt); stepFarCity(); }
   if (mode === 'play' && ++hudN % 4 === 0) hud();
   if (mode === 'play' && frameN % 600 === 0 && !cine) saveGame();
   musicTick();
@@ -5822,6 +6341,12 @@ requestAnimationFrame(loop);
     def('region', () => W.regionAt || null);                   // 'city' | 'bay' | a named place: 'Sunny Harbor', 'Treasure Isle' ... (r11)
     def('regionsOn', () => (W.regions || []).filter(r => r.on).map(r => r.name), []);
     def('cityShown', () => !!W.stat.visible, true);
+    // cycle 5, the spine lane (r16, r17):
+    def('top', () => document.body.dataset.top || null);       // what the one slot at the top shows: 'msg' | 'tip' | 'goal'
+    def('topText', () => { const t = document.body.dataset.top; return t ? document.getElementById(t).textContent : null; }); def('goal', () => { const o = getObjective(); return o ? o.label : null; }); def('goalDist', () => { const o = getObjective(); return o ? Math.hypot(o.x - PL.x, o.z - PL.z) : null; });
+    def('land', () => { const p = outXZ(), l = landAt(p[0], p[1]); return l ? l.id : null; }); def('jobLeft', () => S.jobLeft, []);
+    // cycle 5, the Gloop Land lane (r15, r06):
+    def('trainDir', () => W.train.dir, 0); def('boings', () => S.glBoings || 0, 0); def('sledding', () => !!GL.sled, false);
     window.__rc = rc;
 
     window.__rcDebug = {
