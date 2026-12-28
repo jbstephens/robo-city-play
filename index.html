@@ -781,6 +781,7 @@ const glow = (color, k = 0.7) => mat(color, { emissive: color, emissiveIntensity
 const addMat = (color, op = 0.8) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
 const seeMat = (color, op = 0.5, o = {}) => gsDef(new THREE.MeshStandardMaterial(Object.assign({ color, transparent: true, opacity: op, roughness: 0.15, metalness: 0.1, depthWrite: false }, o)));
 const GEO = {
+  bud: new THREE.SphereGeometry(1, 10, 7),   // (review 23) things a hand's breadth across: the park's flower heads
   s: new THREE.SphereGeometry(1, 14, 10), c: new THREE.CylinderGeometry(1, 1, 1, 14), cone: new THREE.ConeGeometry(1, 1, 12), box: new THREE.BoxGeometry(1, 1, 1),
   tor: new THREE.TorusGeometry(1, 0.12, 8, 28), oct: new THREE.OctahedronGeometry(1, 0), ico: new THREE.IcosahedronGeometry(1, 0), dode: new THREE.DodecahedronGeometry(1, 0),
   ring: new THREE.RingGeometry(0.82, 1, 40), disc: new THREE.CircleGeometry(1, 32), plane: new THREE.PlaneGeometry(1, 1), c6: new THREE.CylinderGeometry(1, 1, 1, 6),
@@ -1043,10 +1044,11 @@ Object.assign(IC, {   // ... the fish book, the hats, the garage
   '🔄': [['#29b6f6', 'M14 46A37 37 0 0 1 78 24L90 12V46H56L68 34A23 23 0 0 0 28 46Z'], ['#35b553', 'M86 54A37 37 0 0 1 22 76L10 88V54H44L32 66A23 23 0 0 0 72 54Z']],
   '✋': [['#ffd23b', 'M20 48L10 42Q2 48 8 56L26 82Q34 96 54 96Q82 94 82 66V30Q76 22 70 30V46V16Q64 8 58 16V44V10Q51 2 45 10V44V18Q38 10 32 18V60Z']],
 });
+IC['🐈‍⬛'] = IC['🐈'].map(r => r[0] === '#ffa63d' ? ['#3a3f5c', ...r.slice(1)] : r[0] === '#2b2f55' ? ['#ffe14d', ...r.slice(1)] : r);   // Mimo, the black cat (was the orange cat and a black square)
 IC['🆕'] = IC['✨']; IC['🌞'] = IC['☀']; IC['🏪'] = IC['🏠']; IC['📷'] = IC['📸'];
 IC['⛵'] = [['#a86b3c', icR(46, 8, 7, 66, 3)], ['#ff5252', 'M56 12Q88 38 88 64H56Z'], ['#fff', 'M43 22L14 64H43Z'], ['#2f7bff', 'M6 70H94Q86 92 70 92H30Q14 92 6 70Z']];
 IC['⬆'] = [['#ffd21f', icArrow]]; IC['➡'] = [['#ffd21f', 'M92 50L52 88V66H10V34H52V12Z']]; IC['⬅'] = [['#ffd21f', 'M8 50L48 88V66H90V34H48V12Z']]; IC['⬇'] = [['#ffd21f', 'M50 92L12 52H34V10H66V52H88Z']];
-const IC_RE = /(\p{Extended_Pictographic}|⬜)\uFE0F?/gu, icPix = {}, icUrls = {};
+const IC_RE = /(\p{Extended_Pictographic}|⬜)\uFE0F?(\u200D⬛)?/gu, icPix = {}, icUrls = {};
 const icTone = (c, k) => { const v = parseInt(c.length === 4 ? c.slice(1).replace(/./g, '$&$&') : c.slice(1), 16), f = s => Math.round(Math.max(0, Math.min(255, k > 0 ? (v >> s & 255) + (255 - (v >> s & 255)) * k : (v >> s & 255) * (1 + k)))); return `rgb(${f(16)},${f(8)},${f(0)})`; };
 function icCanvas(e, n = 128) {   // the drawing as a canvas, kept (n = 128 or 64 a side)
   const key = e + n; if (icPix[key]) return icPix[key];
@@ -3532,7 +3534,7 @@ function buildPark() {   // 🌳 the park block: fountain, playground, gazebo, d
   for (const [x, z] of [[-28, -28], [-8, -29], [-28, -8], [-21, -8], [-15, -29]]) tree(x, z, 0.9);
   W.beds = [[-11, -18], [-18, -10.5], [-19, -26.5], [-27, -18.5], [-8, -21]].map(([x, z], i) => {
     addS(part('box', C(0x6d4c41), x, 0.12, z, 2.2, 0.24, 1.4));
-    const fl = new THREE.Group(); for (let k = 0; k < 6; k++) { const f = new THREE.Group(); f.position.set(-0.75 + (k % 3) * 0.75, 0.2, k < 3 ? -0.3 : 0.3); part('c', C(0x388e3c), 0, 0.25, 0, 0.03, 0.5, 0.03, f); f.userData.head = part('s', C([0xff4081, 0xffeb3b, 0xe040fb, 0xff7043, 0xffffff, 0x40c4ff][k]), 0, 0.52, 0, 0.16, 0.1, 0.16, f); fl.add(f); }
+    const fl = new THREE.Group(); for (let k = 0; k < 6; k++) { const f = new THREE.Group(); f.position.set(-0.75 + (k % 3) * 0.75, 0.2, k < 3 ? -0.3 : 0.3); part('c', C(0x388e3c), 0, 0.25, 0, 0.03, 0.5, 0.03, f); f.userData.head = part('bud', C([0xff4081, 0xffeb3b, 0xe040fb, 0xff7043, 0xffffff, 0x40c4ff][k]), 0, 0.52, 0, 0.16, 0.1, 0.16, f); fl.add(f); }
     const t = thing('bed', x, z, { model: fl, bed: i, talk: true, act: true, r: 2.4, what: '🌻 Water the flowers', fn: () => waterBed(t) }); return t;
   });
   // 🦋 the squirrel in a park tree (photo hunt)
@@ -6070,7 +6072,8 @@ function startSleepover(friends) {
   $('fade').style.opacity = 1; sfx.door();
   setTimeout(() => {
     S.time = 0.83; updateLights(true); $('fade').style.opacity = 0;
-    W.party = { friends: friends.map((w, i) => { const t = npc(w, -7 + i * 2.6, 2.2, { fn: () => dl([[w, 'This is the BEST sleepover ever!']]), face: Math.PI }); if (w === 'king') t.model.scale.setScalar(0.5); return t; }), done: {} };
+    W.party = { friends: friends.map((w, i) => { const t = npc(w, -7 + i * 2.6, 2.2, { fn: () => dl([[w, 'This is the BEST sleepover ever!']]), face: 0 }); if (w === 'king') t.model.scale.setScalar(0.5); return t; }), done: {} };
+    PL.x = 0.4; PL.z = 4.6; PL.face = Math.PI; dusty.x = -1.2; dusty.z = 5; snapCamera();   // (review 23) while it is dark he steps from the phone to his friends: the whole party used to happen below the picture
     dl([['dusty', 'Our friends are here! ' + friends.map(w => CREW[w].icon + ' ' + CREW[w].name).join(', ') + '! Let\'s have fun!']], partyMenu);
   }, 900);
 }
@@ -7062,7 +7065,7 @@ function rideTalk() {   // TALK / ENTER while riding: get out, whatever is below
   if (cdOn()) return cdLeave();   // 🍪 🍩 (r38)
   if (gpOn()) return gpLeave();   // 🎢 🎳 (r37)
   if (p.riding === 'rocket') return leaveRocket(); if (p.riding === 'heli') return leaveHeli(); if (p.riding === 'plane') return leavePlane(); if (p.riding === 'swim' && apNear()) return apReboard(); if (p.riding === 'crane') return crLeave();
-  if (p.riding === 'swim' && nearBoat()) { p.riding = null; p.fl = null; showGear(null); return boardBoat(); }
+  if (p.riding === 'swim' && nearBoat()) { const b = nearBoat(); p.riding = null; p.fl = null; showGear(null); return boardBoat(b); }
   if (p.riding !== 'balloon') return;
   const B = W.bal, G = airFloor(p.x, p.z, 1.1, p.y), alt = p.y - G.h;
   if (alt < 2.6 && !G.roof) {   // down (or nearly): step out beside it
@@ -7177,13 +7180,15 @@ function ridePose(dt) {
     const tn = f.turn || 0, cl = f.climb || 0; roboMesh.quaternion.setFromAxisAngle(_ry, p.face); if (f.spin > 0) roboMesh.quaternion.premultiply(_rq.setFromAxisAngle(_rd, f.roll));
     B.rotation.y = 0.75; B.rotation.x = 0.16 + Math.max(-0.2, Math.min(0.5, cl * 0.5)); B.rotation.z = tn * 0.22; L[0].rotation.x = -0.5; L[1].rotation.x = 0.5; if (!busy) arms(0, 1.35 + tn * 0.35 + Math.sin(t * 5) * 0.06, 0, 1.35 - tn * 0.35 - Math.sin(t * 5) * 0.06); U.head.rotation.y = -0.6; }
 }
-const nearBoat = () => Math.hypot(W.boatT.x - PL.x, W.boatT.z - PL.z) < 4;
+function nearBoat() {   // the boat a swimmer can climb into: the paddle boat, the speedboat, the submarine or his own (review 23: it knew only the first, so he could not get back into his own)
+  const H = W.hb || {}; let best = null, bd = 4; for (const b of [W.boatT, H.speed, H.sub, H.mine]) { if (!b || b.gone) continue; const d = Math.hypot(b.x - PL.x, b.z - PL.z); if (d < bd) { bd = d; best = b; } } return best;
+}
 function ridePrompt() {
   const T = touchUI ? 'TALK' : 'ENTER', A = touchUI ? 'ACTION' : 'X', p = PL, f = p.fl; if (p.riding === 'train') return railPrompt(T, A);
   if (gpOn()) return gpPrompt(T, A); if (cdOn()) return cdPrompt(T);
   if (p.riding === 'rocket') return T + ': jump off! 🪂 · ' + A + ': barrel roll! · hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': climb';
   if (p.riding === 'crane') return crPrompt(T, A); if (p.riding === 'plane') return apPrompt(T, A); if (p.riding === 'swim' && apNear()) return T + ': climb in the plane ✈️';
-  if (p.riding === 'swim' && nearBoat()) return T + ': climb in the boat 🦢';
+  if (p.riding === 'swim' && nearBoat()) { const b = nearBoat(); return T + ': climb in the ' + (b.mine ? 'boat ⛵' : b.sub ? 'submarine 🟡' : b.fast ? 'boat 🚤' : 'boat 🦢'); }
   if (p.riding === 'heli' && lfPrompt(A)) return lfPrompt(A);   // the magnet (r28)
   if (p.riding === 'heli') return f.alt < 2.6 ? T + ': hop out · hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': UP! 🚁' : 'hold ' + (touchUI ? 'JUMP' : 'SPACE') + ': up · hold ' + A + ': down · ' + T + ': jump out! 🪂';
   if (p.riding !== 'balloon') return '';
@@ -7193,7 +7198,7 @@ const rideHud = () => { const p = PL; if (gpOn()) return gpHud(); if (cdOn()) re
 const rideView = { up: 0, d: 0, pitch: 0 };   // eased additions to the camera while riding: look-at height, distance, look-down
 function rideCam(dt) {
   const p = PL, v = rideView; let up = 0, d = 0, pi = 0;
-  if (p.riding === 'balloon') { const h = Math.max(0, Math.min(1, p.fl.alt / 45)); up = 3.4 * (1 - h) + 0.6; d = Math.max(0, 20 + 4 * h - cam.dist); pi = Math.min(0.14, 0.62 - cam.pitch) * h + (1 - h) * Math.min(0, 0.3 - cam.pitch); }
+  if (p.riding === 'balloon') { const h = Math.max(0, Math.min(1, p.fl.alt / 45)); up = 3.4 * (1 - h) + 0.6; d = Math.max(0, 20 + 4 * h - cam.dist); pi = Math.min(0.26, 0.62 - cam.pitch) * h + (1 - h) * Math.min(0, 0.3 - cam.pitch); }
   else if (p.riding === 'chute') { d = Math.max(0, 13 - cam.dist); up = 0.8; pi = Math.max(0, 0.6 - cam.pitch) * Math.min(1, p.fl.alt / 12); }
   else if (p.riding === 'rocket') { d = Math.max(0, 15 - cam.dist); up = 0.6; }
   else if (p.riding === 'heli') { const h = Math.max(0, Math.min(1, p.fl.alt / 30)); d = 10.5 + 4 * h - cam.dist; up = 1.5; pi = Math.max(0, 0.42 - cam.pitch) * h; }   // (nearer than the balloon: it is a small machine)
@@ -8321,7 +8326,7 @@ function stepGloop(dt) {
 // A new game opens at Robo's own front door, looking out over the lawn: something to jump on, something to kick, something to fly, and the lake behind (B22).
 // The view is only where it starts: from the first frame the camera is the player's. The offers are the compass's first three goals, in Dusty's voice;
 // they never talk over each other; go anywhere else, take a job or tap a task and they are gone for good (S.flags.first: 1 = on, 9 = over).
-const FIRST_VIEW = { x: 48, z: 39, face: 1.446, pitch: 0.52 };   // cycle 15: was z 40.5, where the house's corner filled the right quarter of the first picture; from here it shows its door and windows, and the star is still straight ahead
+const FIRST_VIEW = { x: 48, z: 39, face: 1.446, pitch: 0.44 };   // cycle 15: was z 40.5, where the house's corner filled the right quarter of the first picture; from here it shows its door and windows, and the star is still straight ahead
 const FIRST = [   // cycle 21: say less, show more (B75). say = one breath; hop() = what the THING does to be seen (voCall); r = the size of its ring of light
   { at: () => TOY_PADS[0], ok: () => S.flags.pad, label: '⭐ Jump on the star!', say: 'Your SUPER BOUNCY JUMP PAD! Jump on the ⭐ star!', r: 1.75, hop: () => { W.toys.pads[0].v = 5; } },
   { at: () => [W.toys.balls[0].x, W.toys.balls[0].z], ok: () => W.toys.balls[0].kicks > 0, label: '⚽ BONK the ball!', say: 'Now run into the ball. BONK!', r: 1, hop: () => { const b = W.toys.balls[0]; if (b.rest) { b.vy = 5; b.rest = false; b.y += 0.02; } } },
@@ -11111,9 +11116,10 @@ function ghStep(dt) {   // from stepWorld (p13); in the city it only looks after
 PS_ROWS.push({ id: 'camp', r: 70, at: () => PLACE.pad, ok: () => S.flags.ghOn || S.visited.station && S.flags.ghOn === 2, say: 'Psst! Robo! There is a CAMP up in space! NEBULA CAMP! Fly the rocket from the Launch Pad!' });
 const ghTell = () => { const g = W.id === 'station' ? ghGoal() : null; return { on: S.flags.ghOn || 0, met: S.flags.ghMet || 0, got: S.flags.ghGot || 0, round: S.flags.ghOn === 1 && S.flags.ghMet ? ghNext() : null, van: GH.van, starsGone: GH.uS, song: GH.song, fire: !!(GH.flame && GH.flame.visible), marsh: !!(GH.marsh && GH.marsh.visible), hoopN: GH.hoopN, caught: GH.got, bonks: GH.bonks, slurps: GH.slurps, x: GH.x, y: GH.y, z: GH.z, act: GH.act ? GH.act.k : null, fin: GH.fin ? GH.fin.t : null, go: !!GH.go, hoop: GH.hoop && GH.hoop.visible ? [GH.hoop.position.x, GH.hoop.position.y, GH.hoop.position.z, GH.hoop.rotation.y] : null, stars: GH.stars.filter(s => s.on).map(s => [s.x, s.z]), goal: g ? g.label : null, hoops: S.ghHoops || 0 }; };
 // ======================= CAMERA (smooth 3rd-person follow; drag to turn it) =======================
-const cam = { yaw: Math.PI, pitch: 0.42, dist: 9.5, tx: 0, ty: 0, tz: 0, manualT: 0, rush: 0 };
+const cam = { yaw: Math.PI, pitch: 0.3, dist: 9.5, tx: 0, ty: 0, tz: 0, manualT: 0, rush: 0 };
 // 🎥 Ben's idea: change the camera! Tap 🎥 (or press V) to switch views; the mouse wheel zooms too.
-const VIEWS = [['🙂 Normal', 9.5, 0.42], ['👀 Look Ahead', 7.5, 0.16], ['🔭 Far Away', 18, 0.38], ['🦅 Bird\'s Eye', 32, 0.85]];
+// (review 23: Normal was 0.42, which filled the picture with ground; at 0.3 the mountain, the roofs and the sky stand over every street, at the same cost)
+const VIEWS = [['🙂 Normal', 9.5, 0.3], ['👀 Look Ahead', 7.5, 0.16], ['🔭 Far Away', 18, 0.38], ['🦅 Bird\'s Eye', 32, 0.85]];
 let viewI = 0; try { viewI = +(localStorage.getItem('roboCityView') || 0) % VIEWS.length; } catch (_) {}
 cam.dist = VIEWS[viewI][1]; cam.pitch = VIEWS[viewI][2];
 function nextView() {
@@ -11131,7 +11137,7 @@ addEventListener('mousemove', e => {
   drag = { x: e.clientX, y: e.clientY }; cam.manualT = touchUI ? 1.2 : 2.5;
 });
 addEventListener('mouseup', () => { drag = null; });
-function snapCamera() { if (!PL) return; cam.yaw = W.room ? 0 : PL.face + Math.PI; cam.tx = PL.x; cam.ty = PL.y + 1.2; cam.tz = PL.z; cam.manualT = 0; if (W.room) cam.pitch = W.rmPitch || 0.62; else cam.pitch = W.id === 'moon' || W.id === 'sea' ? VIEWS[viewI][2] * 0.42 : VIEWS[viewI][2]; }
+function snapCamera() { if (!PL) return; cam.yaw = W.room ? 0 : PL.face + Math.PI; cam.tx = PL.x; cam.ty = PL.y + 1.2; cam.tz = PL.z; cam.manualT = 0; if (W.room) cam.pitch = W.rmPitch || 0.62; else cam.pitch = W.id === 'moon' || W.id === 'sea' ? VIEWS[viewI][2] * (viewI ? 0.42 : 0.588) : VIEWS[viewI][2]; }
 // 🎥 Walls and hills never hide Robo. The view line from Robo to the camera is tested exactly against every building and the ground.
 // When something is in the way the camera climbs (it never turns by itself) until it can see him over the top, and comes closer only as far as it must.
 const CAM_CLEAR = 0.16;   // how far the lens stays off a wall (small, so Robo with his back to one still gets a roomy view; the near plane is 0.1)
@@ -12231,7 +12237,7 @@ function jnCam(dt) {   // in the tunnel the view sits behind the train, under th
   const k = JN.k; if (!(k > 0) || PL.riding !== 'train') return false; const T = W.train, c = camera.position, D = T.v < -0.5 ? -1 : T.v > 0.5 ? 1 : T.dir, z0 = PLACE.trainZ;
   if (cam.manualT <= 0) { let d = T.dir * Math.PI / 2 + Math.PI - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 3.2 * k); }
   if (k > 0.999) { cam.up = 0; cam.far = 16; } const sn = Math.sin(cam.yaw), cs = Math.cos(cam.yaw), R = 10.5; let dz = cs * R, dx = sn * R; const lim = 2.3; if (Math.abs(dz) > lim) dz = Math.sign(dz) * lim;
-  JN.v = JN.v || new THREE.Vector3(); JN.w = JN.w || new THREE.Vector3(); JN.v.set(PL.x + dx, 5.05 + Math.max(-0.3, Math.min(0.5, (cam.pitch - 0.42) * 1.2)), z0 + dz); c.lerp(JN.v, k);
+  JN.v = JN.v || new THREE.Vector3(); JN.w = JN.w || new THREE.Vector3(); JN.v.set(PL.x + dx, 5.05 + Math.max(-0.3, Math.min(0.5, (cam.pitch - VIEWS[0][2]) * 1.2)), z0 + dz); c.lerp(JN.v, k);
   JN.w.set(cam.tx, cam.ty, cam.tz).lerp(JN.v.set(PL.x - sn * 9, 3.7, z0 - cs * 5), k); camera.lookAt(JN.w); return true;
 }
 function jnJump(dx) {   // the set, the train, the camera and the steam go over together
@@ -15241,8 +15247,8 @@ function maFloat(dt, busy) {
 function maWhooshGo() { if (maOwn() || MO.hop.on || PL.holding || PL.kitten) return; MA.lt = { ph: 'count', t: 0, n: 0, y: 0, q: 0 }; PL.sit = true; sfx.click(); showTip('🚀 Wait for GREEN... then press ' + (touchUI ? 'JUMP' : 'SPACE') + '!', 5); }
 function maWhoosh(dt, busy) {
   const T = MA.lt, p = PL, [x, z] = MA_TOW, hit = p.jb >= 7; p.jb = 0; p.coy = 0; T.t += dt; Object.assign(p, { x, z, vx: 0, vy: 0, vz: 0, ground: false, sit: true, face: Math.PI }); const col = [0x6a6290, 0x6a6290, 0x6a6290, 0x6a6290];
-  if (T.ph === 'count') { const n = Math.min(3, Math.floor(T.t / 0.75)); if (n > T.n) { T.n = n; note(392, 0, 0.18, 'square', 0.06); } for (let i = 0; i < n; i++) col[i] = 0xff5a6e; if (hit && n > 0) { showMsg('Too soon! Hee hee! Wait for GREEN!', 1.5); T.t = 0.4; T.n = 0; sfx.pop(); } if (T.t > 2.9 + (T.w || (T.w = Math.random() * 0.8))) { T.ph = 'green'; T.t = 0; note(880, 0, 0.5, 'square', 0.08); showMsg('🟢 NOW!', 1); } }
-  else if (T.ph === 'green') { col.fill(0x5dff8a); if (hit || T.t > 1.6) { T.q = hit ? Math.max(0.15, 1 - Math.max(0, T.t - 0.22) * 1.1) : 0.1; T.ph = 'fly'; T.t = 0; T.v = Math.sqrt(2 * 7 * (14 + 28 * T.q)); T.top = 0; sfx.whoosh(); sfx.turbo(); rumble(1); for (let i = 0; i < 30; i++) moDust(x, 0.6, z, 1, 7); } }
+  if (T.ph === 'count') { const n = Math.min(3, Math.floor(T.t / 0.75)); if (n > T.n) { T.n = n; note(392, 0, 0.18, 'square', 0.06); } for (let i = 0; i < n; i++) col[i] = 0xff5a6e; if (hit && n > 0) { if (!T.early) showMsg('Too soon! Hee hee! Wait for GREEN!', 1.5); T.early = 1; sfx.pop(); }   /* (review 23) an early press no longer starts the count again: a masher sat there for ever. He goes on green all the same, only not as high */ if (T.t > 2.9 + (T.w || (T.w = Math.random() * 0.8))) { T.ph = 'green'; T.t = 0; note(880, 0, 0.5, 'square', 0.08); showMsg('🟢 NOW!', 1); } }
+  else if (T.ph === 'green') { col.fill(0x5dff8a); if (hit || T.t > 1.6) { T.q = hit ? Math.max(0.15, 1 - Math.max(0, T.t - 0.22) * 1.1) : 0.1; if (T.early) T.q = Math.min(T.q, 0.6); T.ph = 'fly'; T.t = 0; T.v = Math.sqrt(2 * 7 * (14 + 28 * T.q)); T.top = 0; sfx.whoosh(); sfx.turbo(); rumble(1); for (let i = 0; i < 30; i++) moDust(x, 0.6, z, 1, 7); } }
   else { col.fill(T.t < 0.5 ? 0x5dff8a : 0x6a6290); T.v = Math.max(-8.5 - (T.y > 24 ? 4 : 0), T.v - 7 * dt); if (T.y < 7 && T.v < -3.2) T.v += 26 * dt; T.y += T.v * dt; if (T.v > 0) for (const s of [-0.6, 0.6]) puff(PA, { x: x + s, y: T.y + 0.3, z, vx: rnd(1), vy: -8, vz: rnd(1), life: 0.5, s0: 0.6, s1: 0.1, c0: [1, 0.85, 0.35], c1: [1, 0.35, 0.6] }); if (T.y > T.top) T.top = T.y; else if (!T.said) { T.said = 1; const m = Math.round(T.top); showMsg((T.q > 0.85 ? '🌟 PERFECT WHOOSH! ' : '🚀 WHOOSH! ') + m + ' metres!', 2.4); roboCheer(1); if (m > (S.maWhoosh || 0)) S.maWhoosh = m; }
     if (T.y <= 0) { const tries = MA.tries = (MA.tries || 0) + 1, ok = T.q > 0.5 || tries >= 3; MA.lt = null; p.sit = false; p.x = x; p.z = z - 2.6; p.y = 0.42; p.ground = true; moDust(x, 0.5, z, 20, 4); MA.seat.position.y = 0.6; if (ok) maLesson(2, 'WHOOSH EXPERT!'); else showMsg('So close! Press JUMP the moment it is GREEN!', 2.4); MA.lamp.forEach(l => l.material.color.setHex(0x6a6290)); return; } }
   p.y = 0.5 + T.y; MA.seat.position.y = 0.6 + T.y + (T.ph === 'green' || T.ph === 'count' ? Math.sin(T.t * 26) * 0.015 : 0); MA.lamp.forEach((l, i) => l.material.color.setHex(col[i])); }
