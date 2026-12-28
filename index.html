@@ -23,6 +23,7 @@
   #minimap { width: 180px; height: 180px; margin: -2px -4px 0 0; filter: drop-shadow(0 4px 5px rgba(0,0,30,.4)); }   /* round: the rim is painted (r20-map) */
   /* one slot at the top centre, one message at a time: a shout (#msg), else a tip (#tip), else where to go (#goal). p14 stepTop decides; body[data-top] says which */
   #top { top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 6px; width: max-content; max-width: min(46vw, 600px); }
+  @media (max-width: 1240px) { #top { left: calc(50% - 35px); max-width: max(300px, calc(100vw - 640px)); } }   /* clear of the money on the left and Dusty's button on the right (B66) */
   #compass { display: flex; align-items: center; gap: 6px; font-size: 18px; white-space: nowrap; }
   #arrow { flex: none; width: 38px; height: 38px; font-size: 29px; line-height: 38px; text-align: center; color: #ffeb3b; background: rgba(20,30,80,.72); border-radius: 50%; transition: transform .1s; }
   body[data-top=tip] #goal, body[data-top=msg] #goal, body[data-top=msg] #tip, body[data-top=goal] #tip, body[data-top=goal] #msg, body[data-top=tip] #msg { display: none; }
@@ -215,7 +216,7 @@ function readSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) 
 let S = freshSave();
 function saveGame() {
   if (JB || mode === 'title') return;
-  if (PL && W) { if (PL.driving) noteCar(); else if (PL.riding || PL.boating) noteRide(); else if (W.id === 'city') { S.swim = null; S.x = PL.x; S.z = PL.z; S.face = PL.face; if (HT.lt && HT.lt.m === 'trip') { S.x = 340; S.z = -14; } if (KY.sl) [S.x, S.z, S.face] = kyOut('macaron', 7.6); } else if (W.id === 'moon') S.moAt = [PL.x, PL.z, PL.face]; else if (W.id === 'sea' && !cine) S.usAt = [PL.x, PL.z, PL.face, PL.y, US.m]; }
+  if (PL && W) { if (PL.driving) noteCar(); else if (PL.riding || PL.boating) noteRide(); else if (W.id === 'city') { S.swim = null; S.x = PL.x; S.z = PL.z; S.face = PL.face; if (HT.lt && HT.lt.m === 'trip') { S.x = 340; S.z = -14; } if (KY.sl) [S.x, S.z, S.face] = kyOut('macaron', 7.6); } else if (W.id === 'moon') S.moAt = [PL.x, PL.z, PL.face, PL.y]; else if (W.id === 'sea' && !cine) S.usAt = [PL.x, PL.z, PL.face, PL.y, US.m]; }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) { for (let i = 0; i < 12 && ksRoom(); i++) try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); break; } catch (e) {} }   // a full store: the photographs make room (r47)
 }
 function checkTrophies() {
@@ -2290,7 +2291,7 @@ function flGround(x0, x1, z0, z1, paint) { (W.flGrounds = W.flGrounds || []).pus
 function gdCityDone() {   // from buildCity, before the bake (W.stat still holds every still part, each on its own)
   gdShore(); if (typeof flFlush === 'function') flFlush();
   const G = W.gdGround; if (!G) return; if (!gdCityDone.hooked) { gdCityDone.hooked = 1; const was = scene.onBeforeRender; scene.onBeforeRender = function () { was.apply(this, arguments); if (frameN !== gdCityDone.f) { gdCityDone.f = frameN; gdTick(); if (typeof flFlush === 'function') flFlush(); } }; } gdTick();   /* every frame, whatever is in view */
-  if (!gdTier()) return;
+  if (!gdTier()) return; for (const k of ['cityC', 'cityH', 'cityM']) if (gdWin[k]) { gdWin[k].dispose(); gdWin[k] = null; }   /* the last city's three maps, or every door left them on the graphics card (B83) */
   const P = G.geometry.attributes.position, K = G.geometry.attributes.color, ht = new Float32Array(121 * 117), mask = new Uint8Array(GD_W * GD_D), box = new THREE.Box3();
   const cd = new Uint8Array(121 * 117 * 4); for (let i = 0; i < P.count; i++) { ht[i] = P.getY(i); cd[i * 4] = Math.min(255, K.getX(i) * 255); cd[i * 4 + 1] = Math.min(255, K.getY(i) * 255); cd[i * 4 + 2] = Math.min(255, K.getZ(i) * 255); cd[i * 4 + 3] = 255; }
   const cT = new THREE.DataTexture(cd, 121, 117, THREE.RGBAFormat); cT.magFilter = cT.minFilter = THREE.LinearFilter; cT.needsUpdate = true; gdU.uGdCol.value = cT; gdEdgeU.uGdECol.value = cT; gdWin.cityC = cT; gdU.uGdCU.value.set(120 / 121, 116 / 117, 0.5 / 121, 0.5 / 117);
@@ -3588,6 +3589,7 @@ function avLiftPose(R) { const p = PL, M = roboMesh.userData.arms, w = Math.sin(
 // ======================= THE BACK OF THE MOUNTAIN: the Echo Cave =======================
 function avCave() {
   const T = terrainH, K = avKit(), x0 = 0, z0 = -147.2, y0 = T(x0, z0 - 1.2) - 0.1, H = []; K.add(avArchG(), [0x3a2a78, 0x2a1c60], 0, x0, y0, z0 - 0.3, 1.9, 2.0, 0.6);
+  [[0x4a3a92, 0x35257a, 0], [0x33286e, 0x1f1450, 0], [0x3a4fb0, 0x2a2c86, 0], [0x35b8e6, 0x4a62d8, 1], [0xc8f6ff, 0x6fd8ff, 1]].forEach(([c, d, e], i) => K.add(avArchG(), [c, d], e, x0, y0, z0 - 0.36 - i * 0.06, 1.68 - i * 0.31, 1.78 - i * 0.33, 0.6));   /* cycle 25: the way in goes deep, ring after ring, to a glow far inside */
   for (let i = 0; i < 11; i++) { const a = -0.25 + i / 10 * (Math.PI + 0.5), rx = 2.55, ry = 3.5, r = 0.82 + 0.3 * natR(i + 31); K.add(avG('rk' + i % 3, () => { const g = new THREE.SphereGeometry(1, 13, 9), P = g.attributes.position; for (let k = 0; k < P.count; k++) { const X = P.getX(k), Y = P.getY(k), Z = P.getZ(k), d = 1 + 0.12 * Math.sin(X * 2.3 + i) * Math.sin(Y * 2.1 + i * 2) + 0.08 * Math.sin(Z * 2.6 + i); P.setXYZ(k, X * d, Y * d, Z * d); } g.computeVertexNormals(); return g; }), i % 2 ? [0x8f86b4, 0xd9cfe8] : [0x9a94a8, 0xe6dfe0], 0, x0 + Math.cos(a) * rx, y0 + Math.max(0.2, 0.7 + Math.sin(a) * ry), z0 - 0.4 - 0.3 * (i % 2), r * 1.1, r, r * 1.5, 0, i, 0); if (i > 1 && i < 9) K.add(avBall(), 0x7ed957, 0, x0 + Math.cos(a) * (rx + 0.15), y0 + 0.7 + Math.sin(a) * ry + r * 0.62, z0 - 0.4, r * 0.85, r * 0.42, r * 1.2); }
   for (const [dx, h, r, t, c] of [[-1.0, 1.5, 0.32, 0.25, 0], [-0.5, 0.95, 0.24, -0.2, 1], [0.95, 1.8, 0.36, -0.22, 2], [0.45, 1.0, 0.25, 0.2, 0], [1.4, 0.9, 0.22, -0.4, 1]]) { K.add(avCrysG(), [[0x18c9ff, 0xc8f6ff], [0xff5fc4, 0xffd6f0], [0x8f6bff, 0xe0d4ff]][c], 1, x0 + dx, y0 - 0.1, z0 - 0.7, r, h, r, 0, 0, t); H.push([x0 + dx, y0 + h * 0.6, z0 - 1.2, [0x6fe3ff, 0xff8fd8, 0xb79bff][c]]); }
   for (let i = 0; i < 26; i++) { const a = natR(i + 11) * 6.283, d = 3 + natR(i + 47) * 11, x = x0 + Math.sin(a) * d, z = z0 - 3.5 + Math.cos(a) * d * 0.7; if (Math.abs(x) < 2.6 && z > z0 - 5.5) continue; const y = T(x, z); if (i % 5 === 0) flBush(x, y - 0.2, z, 1.0 + natR(i)); else for (let q = 0; q < 4; q++) { const X = x + Math.sin(q * 2.4) * 0.45, Z = z + Math.cos(q * 2.4) * 0.45; flFlower(X, T(X, Z) - 0.03, Z, i, 1.5); } }
@@ -4730,10 +4732,13 @@ function flMat() {
 		float flCl = sin( q.x * 1.3 + sin( q.z * 1.1 ) * 1.5 ) * sin( q.y * 1.6 + q.z * 1.2 );
 		float flUp = smoothstep( -0.8, 0.8, flN.y + 0.2 * flCl );
 		/* cycle 15: a crown is made of round puffs. The nearest puff lights itself like a little ball, the gaps go deep, and at the crown's edge the gaps are cut away, so the outline is scalloped and no facet shows */
-		vec4 flPf = flPuffs( vFlP * 2.15 ); flBump = flPf.xyz * ( 0.35 + 0.65 * flNear ); float flGap = smoothstep( 0.34, 0.78, flPf.w );
+		vec3 flQ = vFlP * 2.15; flQ += 0.17 * sin( vFlP.yzx * 6.1 + 1.3 * sin( vFlP.zxy * 3.7 ) ) + 0.09 * sin( vFlP.zxy * 15.0 );   /* cycle 25: ragged, leafy edges: straight ones read as pebbles */
+		vec3 flC = vFlP * 7.0 + 0.35 * sin( vFlP.yzx * 9.0 ); flC.xz += 0.5 * mod( floor( flC.y ), 2.0 ); vec3 flH = fract( sin( vec3( dot( floor( flC ), vec3( 12.9, 78.2, 37.7 ) ), dot( floor( flC ), vec3( 39.3, 11.1, 83.1 ) ), dot( floor( flC ), vec3( 73.1, 52.2, 9.1 ) ) ) ) * 4375.5 ), flD = fract( flC ) - 0.5 - 0.3 * ( flH - 0.5 ); float flAx = dot( flD, normalize( flH - 0.5 ) );   /* single leaves, close by: one dab in each cell, longer one way, turned at random */
+		float flLf = ( 1.0 - smoothstep( 0.12, 0.42, sqrt( max( dot( flD, flD ) - 0.6 * flAx * flAx, 0.0 ) ) ) ) * ( 0.35 + 0.65 * flH.x ) * smoothstep( 38.0, 14.0, length( vViewPosition ) );
+		vec4 flPf = flPuffs( flQ ); flBump = flPf.xyz * ( 0.3 + 0.3 * flNear ) + ( flH - 0.5 ) * flLf * 0.5; float flGap = smoothstep( 0.3, 0.95, flPf.w );
 		float flEdge = dot( normalize( vNormal ), normalize( vViewPosition ) );
 		if ( flPf.w > mix( 0.36, 0.95, smoothstep( 0.02, 0.5, flEdge ) ) && flEdge < 0.5 && length( vViewPosition ) < 75.0 && length( vViewPosition ) > 3.5 ) discard;
-		diffuseColor.rgb *= mix( vec3( 0.34, 0.5, 0.62 ), vec3( 1.1, 1.08, 0.86 ), clamp( flUp + 0.4 * flBump.y, 0.0, 1.0 ) ) * mix( 0.95, 1.1 - 0.42 * flGap, flNear ) * ( 1.0 + 0.08 * flCl );
+		diffuseColor.rgb *= mix( vec3( 0.34, 0.5, 0.62 ), vec3( 1.1, 1.08, 0.86 ), clamp( flUp + 0.4 * flBump.y, 0.0, 1.0 ) ) * mix( 0.95, 1.08 - 0.26 * flGap, flNear ) * ( 1.0 + 0.08 * flCl + 0.3 * ( flLf - 0.25 * smoothstep( 38.0, 14.0, length( vViewPosition ) ) ) );
 	} else if ( vFl.y > 2.5 && vFl.y < 4.5 ) {   /* rocks: strata, speckle, a cap of moss (or snow) */
 		float flSt = sin( gsWP.y * 9.0 + sin( gsWP.x * 1.3 + gsWP.z * 1.7 ) * 1.6 );
 		diffuseColor.rgb *= 0.92 + 0.1 * flSt * flNear + 0.05 * sin( gsWP.x * 5.1 ) * sin( gsWP.z * 4.7 );
@@ -5893,7 +5898,7 @@ function loadScene(id, at, preview) {
   let sp = at || W.spawn;
   if (!at && id === 'city' && S.x !== null && !preview) sp = [S.x, S.z, S.face];
   PL = { x: sp[0], y: 0, z: sp[1], vx: 0, vy: 0, vz: 0, face: sp[2], ground: true, coy: 0, jb: 0, trail: [], walk: 0, driving: false, boating: false, sp: 0, carry: null, turboT: 0, hold: 0 };
-  PL.y = groundAt(PL.x, PL.z);
+  PL.y = groundAt(PL.x, PL.z); if (id === 'moon' && typeof sp[3] === 'number') PL.y = Math.max(PL.y, floorAt(PL.x, PL.z, 0.3, sp[3] + 0.5)[0]);   /* left on the raised Moon road, he goes on up there */
   if (!roboMesh) { roboMesh = makeRobo(); scene.add(roboMesh); dustyMesh = makeDusty(); scene.add(dustyMesh); }
   roboMesh.visible = true;
   dusty = { x: PL.x + 1.5, y: PL.y, z: PL.z + 1.5, face: PL.face, t: 0 };
@@ -5983,7 +5988,7 @@ function jobMenu() {
   const opts = JOBS.map(j => ({ icon: j.icon, label: j.name, sub: '⭐'.repeat(jobLv(j.id)) + ' ' + jobPay(j.id) + '💵', on: S.job === j.id }));
   if (S.job) opts.push({ icon: '🏁', label: 'Stop working', sub: 'take off the hat' });
   panel({ title: '💼 Job Board', text: 'Pick a job! You get a uniform hat. Jobs pay more as you level up (⭐ stars). ' + (S.job ? 'Working as: ' + JOB(S.job).name : ''), opts,
-    pick: i => { if (i === JOBS.length) { S.job = null; S.jobLeft = []; setRoboLook(); hudKey = ''; closePanel(); showMsg('Hat off!', 1); return; } closePanel(); startJob(JOBS[i].id); } });
+    pick: i => { if (i === JOBS.length) { S.job = null; S.jobLeft = []; setRoboLook(); hudKey = ''; closePanel(); saveGame(); showMsg('Hat off!', 1); return; } closePanel(); startJob(JOBS[i].id); } });
 }
 // ======================= THINGS TO DO AROUND TOWN =======================
 const dl = (arr, after) => openDlg(arr.map(([who, text]) => ({ who, text })), after);
@@ -5992,16 +5997,16 @@ function mailPickup() {
   dl([['time', S.job === 'mail' ? 'You already have the mail bag. Off you go!' : 'Want to deliver mail? Pick the 📬 Mail Carrier job at City Hall, then come get the mail bag!']]);
 }
 function pizzaPickup() {
-  if (jobHas('pick')) { jobDo('pick', '📦 2 hot pizzas!'); PL.carry = 'pizza'; return dl([['chef', 'Two hot pizzas! Bring them to the glowing houses. Drive if you have a car. Zoom zoom!']]); }
+  if (jobHas('pick')) { jobDo('pick', '📦 2 hot pizzas!'); PL.carry = 'pizza'; S.jtHot = 0; return dl([['chef', 'Two hot pizzas! Bring them to the glowing houses. Drive if you have a car. Zoom zoom!']]); }
   dl([['chef', S.job === 'pizza' ? 'You have the pizzas already! Hurry, they are hot!' : 'Want to deliver pizzas? Pick the 🍕 Pizza Delivery job at City Hall!']]);
 }
 function mailboxUse(t) {
   const k = 'box:' + t.house;
   if (jobHas(k) && !jobHas('bag') && !jobHas('pick')) {
-    const pizza = S.job === 'pizza'; jobDo(k, pizza ? '🍕 Delivered!' : '📬 Delivered!');
-    t.flag.rotation.x = 0; sfx.bell();
+    const pizza = S.job === 'pizza', hot = pizza && jtTip(); jobDo(k, pizza ? '🍕 Delivered!' : '📬 Delivered!');
+    t.flag.rotation.x = 0; sfx.bell(); jtServed(t, pizza);   /* (r48) */
     for (let i = 0; i < 14; i++) puff(PA, { x: t.x, y: t.y + 1.4, z: t.z, vx: rnd(2), vy: 2 + Math.random() * 2, vz: rnd(2), life: 0.8, s0: 0.3, c0: [1, 0.9, 0.4] });
-    return dl([[t.who, pizza ? 'Pizza! Yummy yummy! Thank you, Robo!' : '💌 Thank-you note: ' + THANKS[t.who]]]);
+    return dl([[t.who, pizza ? jtBite(t.who, hot) : '💌 Thank-you note: ' + THANKS[t.who]]]);
   }
   if (S.job === 'mail' && jobHas('bag')) return dl([['sign', 'Get the mail bag at the Post Office first!']]);
   t.flag.rotation.x = 1.4;
@@ -6009,6 +6014,7 @@ function mailboxUse(t) {
 }
 function waterBed(t) {   // 🌻 watering spray from Robo's hand (a gentle shower like a watering can)
   const i = t.bed; if (S.flags['wet' + i]) { showMsg('These flowers are happy! 🌸', 1); return; }
+  if (jtPourAt(t)) return;   /* 🌻 the gardener's can (r48) */
   S.flags['wet' + i] = 1; sfx.splash(); roboMesh.userData.castT = 0.8;
   const A = new THREE.Vector3(PL.x + Math.sin(PL.face) * 0.6, PL.y + 1.0, PL.z + Math.cos(PL.face) * 0.6), B = new THREE.Vector3(t.x, 0.4, t.z); waterStream(A, B);
   jobDo('bed:' + i, '🌻 Watered!');
@@ -6198,7 +6204,7 @@ function checkout() {
   S.cart = []; dropCart();
   dl([['greta', 'Beep! Beep! ' + got.map(i => FOODS[i][0]).join(' ') + '. That\'s ' + cost + ' Robo Bucks. Thank you!']].concat(listDone ? [['dusty', 'Our picnic food! Yum yum! Thank you, Robo!']] : []), () => { if (listDone) { S.list = null; doneTask('picnic'); } });
 }
-function restock(t) { if (!jobHas('shelf:' + t.slot)) return showMsg(S.job === 'grocer' ? 'This shelf is full! 👍' : 'Grocery Clerk job: pick it at City Hall!', 1.4); t.box.visible = true; jobDo('shelf:' + t.slot, '📦 Shelf filled!'); }
+function restock(t) { jiStock(t); }   // a crate in his arms (r49)
 // 🐾 pet shop
 function talkPinkShop() { dl([['pink', S.pet ? 'Hi hi! How is ' + S.pet.name + '? Pets love lots of cuddles!' : 'Hi hi! I\'m Pink Robo! Walk up to a pet to feed it, play, or ADOPT it! Most of them are free, they just need lots of love! 💕']].concat(S.tasks.kitten !== 2 ? [['pink', 'Oh, and Button the kitten ran away! Button likes tall grass... way out west, past the carnival. Can you look?']] : [])); }
 function petMenu(t) {
@@ -6212,7 +6218,7 @@ function petMenu(t) {
       return hrPetBuy(t);
     } });
 }
-function fillBowl(t) { if (!jobHas('bowl:' + t.slot)) return showMsg(S.job === 'pethelp' ? 'This bowl is full! 👍' : 'Pet Shop Helper job: pick it at City Hall!', 1.4); t.food.visible = true; sfx.yum(); jobDo('bowl:' + t.slot, '🥣 Yum! Bowl filled!'); }
+function fillBowl(t) { jiFeed(t); }   // a bag he shakes (r49)
 function petBall() { (W.petsT || []).forEach(p => { p.hop = 40; p.spinT = 1; }); sfx.bark(); showMsg('⚽ The pets chase the ball! So fun!', 1.6); }
 // 📬 post office + 💈 barber + 🔧 garage + 🏛️ hall + 🖼️ museum chats
 function talkTimePost() { mailPickup(); }
@@ -6254,20 +6260,9 @@ function lookMenu() {
   } });
 }
 // 🚒 fire station
-function washSpot(t) {
-  if (!t.dirt.visible) return showMsg('Sparkly clean! ✨', 1);
-  t.dirt.visible = false; sfx.splash();
-  for (let i = 0; i < 30; i++) puff(PN, { x: t.dirt.position.x + rnd(0.6), y: 1.4 + rnd(0.5), z: t.dirt.position.z + rnd(0.6), vx: rnd(1), vy: 1 + Math.random(), vz: rnd(1), life: 1.4, s0: 0.25, s1: 0.5, c0: [1, 1, 1], a0: 0.8 });
-  jobDo('wash:' + t.slot, '🧽 Scrub scrub!');
-  if (W.washT.every(w => !w.dirt.visible)) { S.flags.washed = 1; if (S.flags.rang) doneTask('truck'); else showTip('🧹 Dusty: The truck is clean! Now ring the big bell! 🔔', 4); }
-}
+function washSpot(t) { jiWash(t); }   // a sponge in his hands (r49)
 function ringBell() { sfx.bell(); W.bellSwing = 2; S.flags.rang = 1; showMsg('🔔 DING DING DING!', 1.4); if (S.flags.washed) doneTask('truck'); }
-function sprayTarget() {   // 🧯 the hose spray (the same layered water as Robo Quest's water power)
-  const A = new THREE.Vector3(PL.x + Math.sin(PL.face) * 0.6, PL.y + 1.0, PL.z + Math.cos(PL.face) * 0.6), B = new THREE.Vector3(W.target.position.x, 1.2, W.target.position.z);
-  waterStream(A, B); sfx.splash(); roboMesh.userData.castT = 0.8;
-  if (!W.drillFlame.visible) return;
-  setTimeout(() => { W.drillFlame.visible = false; showMsg('💦 Drill target: OUT! Great job!', 1.6); jobDo('spray', '🧯 Target sprayed!'); }, 500);
-}
+function sprayTarget() { jiSpray(); }   // 🧯 the hose, held (r49)
 // 🧁🍦🍕 builders: a little 3D model on the counter changes as you pick things
 function previewSet(g) { if (W.preview) W.group.remove(W.preview); W.preview = g; if (g) { g.position.set(W.buildAt.x, W.buildAt.y, W.buildAt.z); addG(g); } }
 function coneModel(B) {
@@ -6307,13 +6302,13 @@ function iceDone(B, order) {
   pay(3); sfx.yum(); for (let i = 0; i < 16; i++) puff(PA, { x: W.buildAt.x, y: 2, z: W.buildAt.z, vx: rnd(2), vy: 2, vz: rnd(2), life: 0.8, s0: 0.3, c0: [1, 0.8, 0.9] });
   dl([['glint', 'Ting! What a beautiful cone! ' + B.scoops.map(f => FLAVORS[f][0]).join('') + ' Robo takes a big lick... YUM!']], () => { previewSet(null); doneTask('cone'); });
 }
-function talkGlint() { dl([['glint', S.job === 'server' ? 'Ting! Customers are waiting! Look at what they ask for, then build it at the counter!' : 'Ting! Hi Robo! Build your own cone at the counter. Just 3 Robo Bucks!']]); }
-function spawnCustomers() {
+function talkGlint() { dl([['glint', S.job === 'server' ? 'Ting! Customers are waiting! Look at what they ask for, then scoop it, shake it and hand it over!' : 'Ting! Hi Robo! Build your own cone at the counter. Just 3 Robo Bucks!']]); }
+function spawnCustomers() {   // a line of three by the counter, left of the way to the door; each keeps his place (slot)
   W.custT = [];
-  S.jobLeft.filter(k => k.startsWith('cust:')).forEach((k, n) => {
-    const slot = +k.split(':')[1], want = [Math.floor(Math.random() * 6), Math.floor(Math.random() * 5)];
-    const t = npc('kid' + (slot + 2), -5 + n * 5, 3.5, { want, slot, fn: () => dl([['kid', 'Hi! Can I please have ' + FLAVORS[want[0]][0] + ' ' + FLAVORS[want[0]][1] + ' with ' + TOPS[want[1]][0] + ' ' + TOPS[want[1]][1] + '?']]), what: 'What does this customer want?' });
-    emo(t, FLAVORS[want[0]][0] + TOPS[want[1]][0], 2.3, 1.4); W.custT.push(t);
+  S.jobLeft.filter(k => k.startsWith('cust:')).forEach(k => {
+    const slot = +k.split(':')[1], want = [Math.floor(Math.random() * 6), Math.floor(Math.random() * 5)], F = FLAVORS[want[0]], P = TOPS[want[1]];
+    const t = npc('kid' + (slot + 2), -2.1 - slot * 1.75, 0.9, { want, slot, r: 1.9, fn: () => jiServe(t), what: '"' + F[0] + ' ' + F[1] + ' + ' + P[0] + ' ' + P[1] + ', please!"' });
+    jiBubble(t, want); W.custT.push(t);
   });
 }
 function pizzaModel(B, baked) {
@@ -6991,7 +6986,7 @@ function animRobo(dt) {
   for (const k of ['wave', 'cheer', 'sleep', 'tick', 'five', 'dizzy', 'hug']) if (A[k] > 0) A[k] = Math.max(0, A[k] - dt);
   if (A.fiveIn > 0 && (A.fiveIn -= dt) <= 0) { A.five = 1.0; if (dustyMesh) dustyAnim().five = 1.0; }
   // idle life: he looks about; left alone he finds something to do, and in the end he sits down. Anything the player does ends it in the same frame
-  const calm = !seated && p.ground && sp < 0.15 && !talking && !panelOpen() && !(A.cast > 0.02) && !(U.castT > 0) && A.wave <= 0 && A.cheer <= 0 && A.sleep <= 0 && A.five <= 0 && !(A.fiveIn > 0) && !(p.holding || p.cartM) && !(A.hug > 0), idle = (1 - A.move) * (1 - A.air) * (1 - A.carry), title = mode === 'title';
+  const calm = !seated && p.ground && sp < 0.15 && !talking && !panelOpen() && !(A.cast > 0.02) && !(U.castT > 0) && A.wave <= 0 && A.cheer <= 0 && A.sleep <= 0 && A.five <= 0 && !(A.fiveIn > 0) && !(p.holding || p.cartM || jtCarry()) && !(A.hug > 0), idle = (1 - A.move) * (1 - A.air) * (1 - A.carry), title = mode === 'title';
   A.idleT = calm ? A.idleT + dt : 0;
   if (calm && !title) { if (A.fid > 0) A.fid -= dt; else if (me && A.idleT > 26) { hrPoseList(A, 'sit'); A.fidS = A.t; } else if ((A.fidT -= dt) < 0) { A.fidT = 3.2 + Math.random() * 3; hrPoseList(A, me ? hrNextFid(A) : ['look', 'balance', 'stretch'][Math.floor(Math.random() * 3)]); } }
   else { if (A.fidK === 'sit' && A.fid > 0) { A.sq.v += 3; A.up = 0.4; } A.fid = 0; A.fidT = Math.max(A.fidT, 3.6); }
@@ -7417,10 +7412,10 @@ function stepChute(inp, busy) {
     if (G.roof) { const [nx, nz] = offRoof(G.roof, p.x, p.z); p.y = G.h; p.vx += nx * 26 * DT; p.vz += nz * 26 * DT; p.vy = -1; if (!f.slid) { f.slid = 1; showMsg('Wheee! Slide! 🛝', 1); sfx.whoosh(); } return; }
     if (G.wet) return startSwim();
     const cars = []; eachCar((c, x, z) => { if (Math.hypot(x - p.x, z - p.z) < 1.5) cars.push(c); });
-    const hi = G.h > 4 && terrainH(p.x, p.z) < G.h - 3; landRobo(p.x, G.h, p.z); setTimeout(hlAshore, 1900); showMsg(rbFloor(p.x, p.z, p.y + 0.5) > terrainH(p.x, p.z) + 0.5 ? '🌈 ON THE RAINBOW! Robo did it!' : hi ? '🏙️ ON THE ROOF! Robo did it!' : ['Perfect landing! ⭐', 'Ta-da! 🪂', 'What a jump! ⭐'][frameN % 3], 1.8); sfx.solve();
+    const hi = G.h > 4 && terrainH(p.x, p.z) < G.h - 3; landRobo(p.x, G.h, p.z); dropTip('Land ANYWHERE'); setTimeout(hlAshore, 1900); showMsg(rbFloor(p.x, p.z, p.y + 0.5) > terrainH(p.x, p.z) + 0.5 ? '🌈 ON THE RAINBOW! Robo did it!' : hi ? '🏙️ ON THE ROOF! Robo did it!' : ['Perfect landing! ⭐', 'Ta-da! 🪂', 'What a jump! ⭐'][frameN % 3], 1.8); sfx.solve();
   }
 }
-function startSwim() { const p = PL; p.riding = 'swim'; p.fl = { t: 0, saveT: 0, alt: 0 }; p.vy = 0; p.y = -0.45; p.ground = true; showGear('ring'); sfx.splash(); setSong(sceneSong()); for (let i = 0; i < 26; i++) { const a = i * 0.7; puff(PW, { x: p.x, y: 0, z: p.z, vx: Math.sin(a) * 3, vy: 3 + Math.random() * 3, vz: Math.cos(a) * 3, grav: 12, life: 0.9, s0: 0.17, c0: [0.7, 0.9, 1] }); } showMsg('SPLASH! 🦆', 1.4); showTip('🦆 Robo\'s duck ring floats! Paddle to the shore.', 4); }
+function startSwim() { dropTip('Land ANYWHERE'); const p = PL; p.riding = 'swim'; p.fl = { t: 0, saveT: 0, alt: 0 }; p.vy = 0; p.y = -0.45; p.ground = true; showGear('ring'); sfx.splash(); setSong(sceneSong()); for (let i = 0; i < 26; i++) { const a = i * 0.7; puff(PW, { x: p.x, y: 0, z: p.z, vx: Math.sin(a) * 3, vy: 3 + Math.random() * 3, vz: Math.cos(a) * 3, grav: 12, life: 0.9, s0: 0.17, c0: [0.7, 0.9, 1] }); } showMsg('SPLASH! 🦆', 1.4); showTip('🦆 Robo\'s duck ring floats! Paddle to the shore.', 4); }
 function stepSwim(inp, busy) {
   const p = PL, f = p.fl, mx = busy ? 0 : inp.mx, mz = busy ? 0 : inp.mz; f.t += DT; const v = f.vx === undefined ? (f.vx = 0, f.vz = 0, f) : f, k = Math.min(1, DT * 2.5); v.vx += (mx * 6.5 - v.vx) * k; v.vz += (mz * 6.5 - v.vz) * k;
   if (mx || mz) { let d = Math.atan2(mx, mz) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 7 * DT); }
@@ -10722,11 +10717,11 @@ const ngTell = () => { const g = ngGoal(outXZ(), landAt(outXZ()[0], outXZ()[1]))
 const FAR_AT = 46, FAR_NEAR = 38, FAR_K = 34, FAR_MIN = 62;
 const FAR = { hc: 1 /* the same for people and cars, on the road only */, hi: 1 /* under 1 up on the Rainbow Skyway (r39), where the whole city is in the picture: small things go sooner */, off: false, root: null, W: null, back: [], made: 0, n: 0, hid: 0, list: null, t: 0 };
 const _farB = new THREE.Box3(), _farV = new THREE.Vector3(), _farM = new THREE.Matrix4(), _farE = new THREE.Color();
-function farCopy(o, m) {   // one mesh in o's own space
+function farCopy(o, m, cell = 0.11) {   // one mesh in o's own space
   if (o.userData.vhFar) { const c = o.userData.vhFar(m); c.castShadow = c.receiveShadow = true; c.visible = false; c.matrixAutoUpdate = false; return c; }   /* a vehicle from g10-wheels brings its own cheap far shape (a kept shape: disposing it only frees the GPU copy) */
   o.updateMatrixWorld(true); const inv = _farM.copy(o.matrixWorld).invert().clone(), list = [];
   (function walk(q) { if (!q.visible) return; if (q.isMesh && !q.isInstancedMesh && !Array.isArray(q.material) && q.geometry.attributes.normal && (!q.material.transparent || q.material.opacity > 0.75) && !q.material.map) list.push(q); q.children.forEach(walk); })(o);
-  if (list.length < 3) return null;
+  if (!list.length || (cell === 0.11 && list.length < 3)) return null;
   const parts = [], solid = [];
   for (const q of list) { const vc = q.material.vertexColors && q.geometry.attributes.color; if (vc) parts.push(q); else solid.push(q); }
   const mx = q => new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld);
@@ -10734,17 +10729,30 @@ function farCopy(o, m) {   // one mesh in o's own space
   for (const q of parts) { const one = mergeMeshes([q], paintedM, mx), src = looseGeo(q.geometry).attributes.color; one.geometry.setAttribute('color', src.clone()); meshes.push(one); }   // parts that already carry their colours keep them
   let n = 0; for (const e of meshes) n += e.geometry.attributes.position.count;
   const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) { const a = new Float32Array(n * 3); let at = 0; for (const e of meshes) { a.set(e.geometry.attributes[k].array, at); at += e.geometry.attributes[k].array.length; } g.setAttribute(k, new THREE.BufferAttribute(a, 3)); }
-  meshes.forEach(e => e.geometry.dispose()); g.computeBoundingSphere(); const c = new THREE.Mesh(g, m); c.castShadow = c.receiveShadow = true; c.visible = false; c.matrixAutoUpdate = false; return c;
+  meshes.forEach(e => e.geometry.dispose()); farClump(g, cell); g.computeBoundingSphere(); const c = new THREE.Mesh(g, m); c.castShadow = c.receiveShadow = true; c.visible = false; c.matrixAutoUpdate = false; return c;
+}
+function farClump(g, cell) {   // cycle 25: a painted, un-indexed shape redrawn on a grid of `cell` metres (under two pixels where it is used): corners that share a cell become one, triangles that vanish are left out
+  const P = g.attributes.position.array, N = g.attributes.normal.array, K = g.attributes.color.array, n = P.length / 3, ids = new Map(), id = new Int32Array(n), sum = [];
+  for (let i = 0; i < n; i++) { const a = i * 3, k = Math.round(P[a] / cell) + ',' + Math.round(P[a + 1] / cell) + ',' + Math.round(P[a + 2] / cell); let j = ids.get(k); if (j === undefined) { j = sum.length; ids.set(k, j); sum.push([0, 0, 0, 0]); } id[i] = j; const q = sum[j]; q[0] += P[a]; q[1] += P[a + 1]; q[2] += P[a + 2]; q[3]++; }
+  const keep = [], seen = new Set(); for (let i = 0; i < n; i += 3) { const a = id[i], b = id[i + 1], c = id[i + 2]; if (a === b || b === c || a === c) continue; const m = Math.min(a, b, c), k = m === a ? a + '_' + b + '_' + c : m === b ? b + '_' + c + '_' + a : c + '_' + a + '_' + b; if (seen.has(k)) continue; seen.add(k); keep.push(i); }
+  if (!keep.length || keep.length * 3 > n * 0.8) return g;
+  const p = new Float32Array(keep.length * 9), nn = new Float32Array(keep.length * 9), kk = new Float32Array(keep.length * 9); let o = 0;
+  for (const i of keep) for (let v = i; v < i + 3; v++, o += 3) { const q = sum[id[v]], a = v * 3; for (let e = 0; e < 3; e++) { p[o + e] = q[e] / q[3]; nn[o + e] = N[a + e]; kk[o + e] = K[a + e]; } }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(kk, 3)); return g;
 }
 function farList() {   // who can be swapped (people and cars) and who can only be left out (small single things), looked up again every second
   const L = [], seen = new Set(), add = (o, m) => { if (o && !seen.has(o)) { seen.add(o); L.push({ o, m }); } };
   for (const w of W.walkers) add(w.m, botPaintM); for (const c of W.cars) if (!c.digger) add(c.m, paintedM); if (W.bus) add(W.bus.m, paintedM); if (AP.W === W && AP.m) add(AP.m, paintedM);
   for (const t of W.things) if (t.type === 'npc' || t.type === 'gloop') add(t.mesh, botPaintM);
   if (W.regions) for (const G of GL.gloops || []) if (!G.big) add(G.m, botPaintM);
-  const small = q => { if (seen.has(q) || q === FAR.root || q === W.moon || q === W.landRing || q.isLight || q.isPoints || q.isInstancedMesh || q.userData.region || (!q.position.x && !q.position.z)) return; if (q.userData.farR === undefined) { _farB.setFromObject(q); q.userData.farR = _farB.isEmpty() ? 1 : _farB.getSize(_farV).length() / 2; } if (q.userData.farR < 3.2) L.push({ o: q, r: q.userData.farR }); };
+  const small = q => { if (seen.has(q) || q === FAR.root || q === W.moon || q === W.landRing || q.isLight || q.isPoints || q.isInstancedMesh || q.userData.region || (!q.position.x && !q.position.z)) return; if (q.userData.farR === undefined) { _farB.setFromObject(q); q.userData.farR = _farB.isEmpty() ? 1 : _farB.getSize(_farV).length() / 2; } if (q.userData.farR < 3.2 || (q.userData.farR < 5 && q.isMesh && q.material.map /* a sign's lettering */)) L.push({ o: q, r: q.userData.farR, lo: farRich(q) }); };
   W.group.children.forEach(small); for (const R of W.regions || []) if (R.on) for (const g of R.root.children) if (g !== R.root.children[0]) g.children.forEach(small);
   return L;
 }
+function farRich(q) {   // a small creature with more than 500 triangles (ducks, birds, snails): past FAR_LO metres it is drawn as a clumped copy too
+  const u = q.userData; if (u.farLo === undefined) { let n = 0; if (q.isGroup && u.farR < 1.2 && u.farR > 0.05) q.traverse(e => { if (e.isInstancedMesh || e.isSprite) n = -1e9; else if (e.isMesh) n += (e.geometry.index || e.geometry.attributes.position).count / 3; }); u.farLo = n > 500; } return u.farLo;
+}
+const FAR_LO = 30;
 const FAR_PX = 230, _farS = new THREE.Vector3();   // a part smaller than its distance / 230 is under 3 pixels of a 720 line picture
 function farParts(c) {
   const one = g => { if (g.visible) for (const o of g.children) { const k = o.userData.farCuts; if (!k) continue; const s = o.geometry.boundingSphere, d = _farS.copy(s.center).distanceTo(c) - s.radius; let n = Infinity; if (d > 40) for (const [z, at] of k) if (z * FAR_PX * FAR.hi < d) { n = at; break; } o.geometry.setDrawRange(0, n); } };
@@ -10758,11 +10766,16 @@ function farPut() {
   const c = camera.position; let budget = 2; farParts(c); flLod(c); gpCull();
   for (const e of FAR.list) {
     const o = e.o; if (!o.visible || !o.parent) continue; const p = o.position, d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
-    if (e.r !== undefined) { if (d > Math.max(FAR_MIN, e.r * FAR_K) * FAR.hi) { o.visible = false; FAR.back.push(o); FAR.hid++; } continue; }
+    if (e.r !== undefined) { if (d > Math.max(FAR_MIN, e.r * FAR_K) * FAR.hi) { o.visible = false; FAR.back.push(o); FAR.hid++; } else if (e.lo && d > FAR_LO - 5) farLo(o, d, () => budget-- > 0); continue; }
     if (!farShown(o)) continue; let k = o.userData.farC; if (d < FAR_NEAR) { if (k) { FAR.root.remove(k); k.geometry.dispose(); } if (k !== undefined) o.userData.farC = undefined; continue; } if (d < FAR_AT) continue;
     if (k === undefined) { if (budget-- <= 0) continue; k = o.userData.farC = farCopy(o, e.m); if (k) { FAR.root.add(k); FAR.made++; } }
     if (!k) continue; if (d > (e.m === botPaintM ? 100 : 170) * FAR.hc) { o.visible = false; FAR.back.push(o); FAR.hid++; continue; } o.updateMatrix(); k.matrix.copy(o.matrix); k.visible = true; o.visible = false; FAR.back.push(o, k); FAR.n++;
   }
+}
+function farLo(o, d, may) {
+  let k = o.userData.farC; if (d < FAR_LO) { if (k) { FAR.root.remove(k); k.geometry.dispose(); } o.userData.farC = undefined; return; }
+  if (k === undefined) { if (!may()) return; k = o.userData.farC = farCopy(o, paintedM, 0.055); if (k) { k.castShadow = false; FAR.root.add(k); FAR.made++; } } if (!k) return;
+  o.updateMatrix(); k.matrix.copy(o.matrix); k.visible = true; o.visible = false; FAR.back.push(o, k); FAR.n++;
 }
 function farBack() { for (const o of FAR.back) o.visible = o.parent !== FAR.root; FAR.back.length = 0; }
 // ======================= PSST!: Dusty tells him about the big toys he has not found yet =======================
@@ -11590,7 +11603,9 @@ function action() {   // ACTION / X: honk, photo, water, fish, fetch... or the s
     if (ksAct()) return;   /* the sleepover, a night's camping (r47b, r47d) */
     if (usAct()) return;   /* 🐙 (r43) */
     if (kyAct()) return;   /* 🍬 (r46) */
+    if (jiAct()) return;   /* 🍦 (r49) */
     if (gmAct()) return;   /* 🟪 (r41) */
+    if (jtAct()) return;   /* 📬 🌻 🍕 a job's own act, when its place is near (r48) */
     if (PL.driving) return honk();
     if (PL.boating) return hbToss() || startFishing();
     if (!PL.riding && ncAct()) return;   // 🌙 a night crew job in reach comes before the night photo (r18)
@@ -11601,6 +11616,7 @@ function action() {   // ACTION / X: honk, photo, water, fish, fetch... or the s
     if (t && (t.act || t.who === 'sparks')) return t.fn(t);
     if (t) return interact();
     if (toyAction()) return;   // a ball, a hydrant, a bin, a bell (r10)
+    if (jtPourAny()) return;   /* 🌻 (r48) */
     if (hrPetTrick()) return;   // a trick from the pet (g17)
     roboMesh.userData.castT = 0.6; sfx.beep(); showMsg('👋', 0.6);
   } finally { actPressed = false; }
@@ -11686,6 +11702,7 @@ function showTip(t, secs = 5) {
   if (tipT > 0 && tipAge < 1.8) { tipQ.push([t, secs]); if (tipQ.length > 2) tipQ.shift(); tipT = Math.min(tipT, Math.max(0.1, 3 - tipAge)); return; }
   icSet($('tip'), t); tipT = secs; tipAge = 0;
 }
+function dropTip(has) { for (let i = tipQ.length; i--;) if (tipQ[i][0].includes(has)) tipQ.splice(i, 1); if (tipT > 0 && $('tip').textContent.includes(has)) tipT = Math.min(tipT, 0.01); }   /* a hint about something that is over (B85) */
 function clearTop() { msgT = tipT = 0; tipQ.length = 0; }
 function stepTop(dt) {
   if (msgT > 0) msgT -= dt;
@@ -11717,7 +11734,8 @@ function jobLoc() {
   const shop = { shelf: 'grocery', bowl: 'pets', cust: 'icecream', wash: 'fire', spray: 'fire' }[a];
   const L = Object.assign(locOf(shop), { inShop: shop });
   const T = a === 'shelf' && W.shelfT ? W.shelfT[+b] : a === 'bowl' && W.bowlT ? W.bowlT[+b] : a === 'wash' && W.washT ? W.washT[+b] : a === 'spray' && W.sprayT ? W.sprayT : a === 'cust' && W.iceT ? W.iceT : null;
-  if (T) { L.ix = T.x; L.iz = T.z; } return L;
+  if (T) { L.ix = T.x; L.iz = T.z; }
+  return Object.assign(L, W.id === shop ? jiLoc() : null);   /* (r49) */
 }
 // a land the Star Engines never visit speaks first while he is in it (Candy Valley's three tasks), and on the Rainbow Skyway the compass points the way he is going
 function newLandGoal(land) {
@@ -11784,7 +11802,7 @@ function hud() {
   const o = getObjective();
   $('compass').hidden = !o;
   if (o) { const ang = Math.atan2(o.x - p.x, o.z - p.z), rel = ang - (cam.yaw + Math.PI); $('arrow').style.transform = `rotate(${-rel * 180 / Math.PI}deg)`; icSet($('goal'), o.label + ' · ' + Math.round(Math.hypot(o.x - p.x, o.z - p.z)) + 'm'); }
-  const t = !dlg && !PAN && !cine && nearestTalk(), ph = !dlg && !PAN && !cine && !(t && t.type === 'wild') && photoHere();
+  const t = !dlg && !PAN && !cine && nearestTalk(); let ph = !dlg && !PAN && !cine && !(t && t.type === 'wild') && photoHere();
   let pr = '';
   if (PL.holding) pr = '📦 ' + (touchUI ? 'TALK' : 'ENTER') + ': put it down here';
   else if (cine && cine.sea) pr = '';
@@ -11796,7 +11814,9 @@ function hud() {
   else if (t) pr = '💬 ' + (touchUI ? 'TALK' : 'ENTER') + ': ' + t.what;
   { const g = gmPrompt(touchUI ? 'ACTION' : 'X', touchUI ? 'TALK' : 'ENTER'); if (g) pr = g; }   /* 🟪 (r41) */
   { const k = kyPrompt(touchUI ? 'ACTION' : 'X', touchUI ? 'TALK' : 'ENTER', t); if (k) pr = k; }   /* 🍬 (r46) */
+  { const k = jiPrompt(touchUI ? 'ACTION' : 'X', touchUI ? 'TALK' : 'ENTER', t); if (k) pr = k; }   /* 🍦🧽 (r49) */
   if (bbPrompt('x')) pr = bbPrompt(touchUI ? 'TALK' : 'ENTER');   /* 🔨 (r34) */
+  { const j = jtPrompt(touchUI ? 'ACTION' : 'X', touchUI ? 'TALK' : 'ENTER'); if (j) { pr = j; ph = null; } }   /* (r48) */
   if (ph && !PL.driving && !PL.boating) pr = '📸 ' + (touchUI ? 'ACTION' : 'X') + ': snap a photo!' + (pr ? ' · ' + pr : '');
   if (!pr && mode === 'play' && !dlg && !PAN && !cine) pr = hrPetPrompt();
   { const k = ksPrompt(touchUI ? 'ACTION' : 'X', touchUI ? 'TALK' : 'ENTER'); if (k !== null) pr = dlg || PAN ? '' : k; }
@@ -15377,7 +15397,7 @@ function maBugs() {
 
 }
 function maHop(b) {   // TALK: in, and out again. ACTION in the buggy: race!
-  if (MA.on && actPressed) return maRace(); const p = PL; if (MA.on) { if (MA.bub) return; const q = MA.b; MA.on = false; MA.b = null; p.sit = false; p.sp = 0; if (MA.race) maStop(); const s = Math.sin(q.face), c = Math.cos(q.face); let ok = 0; for (const k of [-2.3, 2.3, 0]) { const x = q.x - c * k, z = q.z + s * k, g = floorAt(x, z, 0.3, q.y + 1)[0]; if (Math.abs(g - q.y) < 1.4 && moSd(x, g, z).s > 0.6) { p.x = x; p.z = z; p.y = g; ok = 1; break; } } if (!ok) p.y = q.y + 0.4; p.vx = p.vz = p.vy = 0; q.vx = q.vz = 0; q.t.what = '🏁 Hop in the Bouncy Buggy!'; sfx.pop(); saveGame(); return; }
+  if (MA.on && actPressed) return maRace(); const p = PL; if (MA.on) { if (MA.bub) return; if (MA.race && !MA.race.done && MA.race.st !== 'end' && !(MA.askT > W.t && MA.askT < W.t + 4)) { MA.askT = W.t + 3.5; showMsg('🏁 Stop the race? ' + (touchUI ? 'TALK' : 'ENTER') + ' again!', 2.4); sfx.nope(); return; } MA.askT = 0; const q = MA.b; MA.on = false; MA.b = null; p.sit = false; p.sp = 0; if (MA.race) maStop(); const s = Math.sin(q.face), c = Math.cos(q.face); let ok = 0; for (const k of [-2.3, 2.3, 0]) { const x = q.x - c * k, z = q.z + s * k, g = floorAt(x, z, 0.3, q.y + 1)[0]; if (Math.abs(g - q.y) < 1.4 && moSd(x, g, z).s > 0.6) { p.x = x; p.z = z; p.y = g; ok = 1; break; } } if (!ok) p.y = q.y + 0.4; p.vx = p.vz = p.vy = 0; q.vx = q.vz = 0; q.t.what = '🏁 Hop in the Bouncy Buggy!'; sfx.pop(); saveGame(); return; }
   if (p.holding || p.kitten || maOwn() || MO.hop.on || MO.sl) return; MA.on = true; MA.b = b; p.sit = true; Object.assign(p, { x: b.x, z: b.z, y: b.y, vx: 0, vz: 0, vy: 0, face: b.face }); Object.assign(b, { vx: 0, vz: 0, vy: 0, ground: true, sv: -5, boost: 0, trick: null, drift: 0, u: null }); MO.inn = false; b.t.what = 'Hop out · 🏁 ' + (touchUI ? 'ACTION' : 'X') + ': RACE!'; sfx.boing ? sfx.boing() : sfx.jump(); note(196, 0.05, 0.3, 'square', 0.05, 392);
   if (!S.flags.maTip) { S.flags.maTip = 1; dustySay((touchUI ? 'ACTION' : 'X') + ' = RACE! JUMP = boing, and do TRICKS in the air! ' + (touchUI ? 'TALK' : 'ENTER') + ' = hop out', 8); } else showMsg('🏁 VROOM, BOING!', 1); }
 // ======================= driving: push the way you want to go; springs, drifting, big floaty jumps, tricks =======================
@@ -16549,6 +16569,333 @@ function ksCampPrompt(A, T) {
   const C = W.ksCamp; if (!C) return null; if (C.ph === 'tent') return C.n < 3 ? `⛺ ${A}: pull! ${3 - C.n} · ${T}: not now` : ''; if (C.ph === 'fire') return C.n < 3 ? `🔥 ${A}: strike a spark! · ${T}: not now` : '';
   if (C.ph === 'marsh') return C.mst === 'toast' ? `🍡 ${touchUI ? 'STICK' : '◀ ▶'}: turn it · ${A}: eat it!` : C.mst === 'gone' && C.ate < 3 ? `🍡 ${A}: another one! · ${T}: look at the stars` : ''; if (C.ph === 'stars') return C.can && C.wish < 3 ? `🌠 ${A}: make a WISH!` : `✨ Wait for a shooting star... · ${T}: sleep`; return '';
 }
+// ======================= 📬 🍕 🌻 THE JOBS, PLAYED, out in the town (cycle 25): names jt / JT_ =======================
+// jtAct = ACTION (p14 action), jtPrompt = the words (p14 hud), jtServed = a mailbox was served (p10 mailboxUse), jtStep = every frame of play, jtPose = what he holds (p15 syncChars).
+// Nothing here is drawn while no job is on. What he carries is worked out from S.job and S.jobLeft, so a save or a new place can never lose it.
+const JT = { W: null, hand: {}, kept: {}, let: null, fr: null, box: null, miss: 0, n: { toss: 0, hit: 0, miss: 0, far: 0, hop: 0, tip: 0, pour: 0 } };
+const JT_FAR = 14.5, JT_WOW = 8.5;
+const JT_MISS = ['Flutter, flutter... PLOP! 🍃', 'ACHOO! The letter sneezed! 🤧', 'Whee! The letter did a loop! 🌀', 'Boop! It landed on its nose! 👃', 'The letter went for a walk! 🚶'];
+const JT_YAY = { robo2: 'Beep boop YAY! Right in the box!', pink: 'Eeee! A flying letter! 💕', glint: 'Ting! It twinkled all the way in!', time: 'Tick, tock, PLOP! Right on time!', music: 'Bravo! That letter flew in tune!', sparks: 'WOOF! I almost caught it!', baby: 'Wheee! Again, again!', pages: 'Purr! What a leap! Like a cat!' };
+const jtBack = k => { const q = k - 1; return 1 + 2.7 * q * q * q + 1.7 * q * q; };
+const jtFree = () => mode === 'play' && !!PL && !dlg && !PAN && !cine && !fading && !meterO && !KS.on && !KS.busy;
+const jtHands = () => !PL.riding && !PL.boating && !PL.holding && !PL.cartM && !GM.hold && !(BB.hold);   // nothing else is in his arms
+function jtWant(max) {   // the nearest mailbox that still waits for a letter or a pizza
+  if (W.id !== 'city' || S.job !== 'mail' && S.job !== 'pizza' || S.jobLeft.includes('bag') || S.jobLeft.includes('pick')) return null;
+  let best = null, bd = max; for (let i = 0; i < 8; i++) { const t = HOUSES[i].box; if (!t || !S.jobLeft.includes('box:' + i)) continue; const d = Math.hypot(t.x - PL.x, t.z - PL.z); if (d < bd) { bd = d; best = t; } } JT.d = bd; return best;
+}
+const jtOff = t => Math.abs(aWrap(Math.atan2(t.x - PL.x, t.z - PL.z) - PL.face));   // how far off his nose it is
+const jtAims = (t, d) => d < 2.8 || jtOff(t) < (PL.driving ? 2.1 : 0.75) || JT.miss > 1;   // the help is all on the letter; after two misses it finds its own way
+const jtMine = (t, d) => d < 2.8 || jtOff(t) < (PL.driving ? 2.1 : 0.75) || !(PL.driving || nearestTalk() || photoHere());   // facing the box, or nothing else is on offer here: an animal, a photo, the horn come first when he looks away (QA, cycle 25)
+function jtAct() {   // ACTION, only when a job of his is near; otherwise it means what it always meant
+  if (!S.job || !jtFree() || !jtHands()) return false;
+  if (S.job === 'garden') { if (PL.driving) return false; const t = jtBed(5.5); if (!t && JT.pour <= 0) return false; jtPourGo(); return true; }
+  if (S.job === 'pizza') { const t = nearestTalk(); if (!t || t.type !== 'mailbox' || !jobHas('box:' + t.house)) return false; t.fn(t); return true; }
+  if (S.job === 'mail') { const t = Math.abs(PL.y) < 6 && jtWant(JT_FAR); if (!t || !jtMine(t, JT.d)) return false; jtToss(t, JT.d); return true; }
+  return false;
+}
+function jtPrompt(A, T) {
+  if (!S.job || !jtFree() || !jtHands()) return '';
+  if (S.job === 'garden') return PL.driving ? '' : JT.pour > 0 ? '🌻 Pour, pour, pour! 💦' : jtBed(5.5) ? `🌻 Hold ${A}: pour the water!` : '';
+  if (S.job === 'pizza') { const t = jtWant(PL.driving ? 5 : 2.6); return t ? `🍕 ${T}: hand over the pizza!` : ''; }
+  if (S.job === 'mail') { const t = Math.abs(PL.y) < 6 && jtWant(JT_FAR); return !t || !jtMine(t, JT.d) ? '' : JT.let && JT.let.on ? '📬 ...' : jtAims(t, JT.d) ? `📬 ${A}: TOSS the letter!` + (JT.d < 2.6 ? ` · ${T}: put it in` : '') : `📬 Turn to the glowing mailbox, then ${A}: TOSS!`; }
+  return '';
+}
+// ---- 📬 the letters ----
+function jtLetter() { const g = new THREE.Group(); part('box', C(0xfffdf5), 0, 0, 0, 0.62, 0.05, 0.42, g); for (const s of [-1, 1]) part('box', C(0xffe0b2), s * 0.145, 0.03, -0.08, 0.36, 0.02, 0.05, g).rotation.y = s * 0.62; part('a_c8', C(0xe53935), 0, 0.04, 0.03, 0.075, 0.03, 0.075, g); part('box', C(0x40c4ff), 0.22, 0.03, 0.14, 0.12, 0.02, 0.1, g); compactModel(g); dressShadows(g); return g; }
+function jtToss(t, d) {
+  let L = JT.let; if (L && L.on) return; if (!L) L = JT.let = { m: addG(jtLetter()) };
+  const hit = jtAims(t, d), s = Math.sin(PL.face), c = Math.cos(PL.face); JT.n.toss++;
+  Object.assign(L, { on: true, hit, t: 0, d, box: t, ph: 0, wow: hit && d > JT_WOW, zoom: PL.driving && Math.abs(PL.sp) > 8, x0: PL.x + s * 0.5, y0: PL.y + (PL.driving ? 2.3 : 1.35), z0: PL.z + c * 0.5, x1: hit ? t.x : PL.x + s * 7, z1: hit ? t.z : PL.z + c * 7, vx: s, vz: c });
+  L.y1 = hit ? t.y + 1.2 : Math.max(0, terrainH(L.x1, L.z1)) + 2.4; L.T = 0.42 + Math.hypot(L.x1 - L.x0, L.z1 - L.z0) * 0.035; L.m.visible = true; L.m.scale.setScalar(2);
+  sfx.whoosh(); note(520, 0, 0.18, 'triangle', 0.07, 1040); roboMesh.userData.castT = 0.35; roboAnim().sq.v += 1.5;
+}
+function jtLetStep(dt) {
+  const L = JT.let; if (!L || !L.on) return; L.t += dt; const m = L.m.position, r = L.m.rotation;
+  if (L.ph === 0) { const k = Math.min(1, L.t / L.T); m.set(L.x0 + (L.x1 - L.x0) * k, L.y0 + (L.y1 - L.y0) * k + Math.sin(k * Math.PI) * (0.7 + L.d * 0.17), L.z0 + (L.z1 - L.z0) * k); r.set(k * 12.57, Math.atan2(L.vx, L.vz) + k * 3, 0);
+    if (frameN % 2 === 0) puff(PA, { x: m.x, y: m.y, z: m.z, life: 0.55, s0: 0.42, s1: 0.05, c0: L.wow ? [1, 0.75, 0.3] : [1, 0.98, 0.7], a0: 0.8 });
+    if (k < 1) return;
+    if (L.hit) { L.on = false; L.m.visible = false; jtMailIn(L); } else { L.ph = 1; L.t = 0; note(700, 0, 0.5, 'sine', 0.06, 260); }
+  } else if (L.ph === 1) {   // a miss: it flutters down like a leaf
+    const g = Math.max(0, terrainH(L.x1, L.z1)) + 0.08, y = L.y1 - L.t * 2; m.set(L.x1 + Math.sin(L.t * 6) * 0.7 * L.vz, Math.max(g, y), L.z1 - Math.sin(L.t * 6) * 0.7 * L.vx); r.set(0.2, L.t * 2.5, Math.sin(L.t * 6) * 0.7);
+    if (y <= g) { L.ph = 2; L.t = 0; r.set(0, 1, 0); JT.miss++; JT.n.miss++; sfx.pop(); showMsg(JT_MISS[JT.n.miss % JT_MISS.length], 1.5); for (let i = 0; i < 6; i++) puff(PN, { x: m.x, y: m.y, z: m.z, vx: rnd(1.5), vy: 0.8, vz: rnd(1.5), drag: 2, life: 0.5, s0: 0.2, s1: 0.5, c0: [1, 1, 0.95], a0: 0.6 }); }
+  } else {   // ...and hops back into his bag
+    if (L.t < 0.35) return; const k = Math.min(1, (L.t - 0.35) / 0.35); if (!L.b) { L.b = 1; sfx.whoosh(); } m.set(L.x1 + (PL.x - L.x1) * k, 0.1 + (PL.y + 1) * k + Math.sin(k * Math.PI) * 1.6, L.z1 + (PL.z - L.z1) * k); r.x = k * 9;
+    if (k >= 1) { L.b = 0; L.on = false; L.m.visible = false; }
+  }
+}
+function jtMailIn(L) {   // plop! into the box
+  const t = L.box, k = 'box:' + t.house; if (S.job !== 'mail' || !jobHas(k)) return; JT.miss = 0; JT.n.hit++; if (L.wow) JT.n.far++;
+  t.flag.rotation.x = 0; sfx.bell(); jtServed(t, false); jobDo(k, L.wow ? 'WOW! From far away! 🤩' : L.zoom ? 'ZOOM TOSS! 🚗💨📬' : 'PLOP! Right in! 📬');
+  showTip(CREW[t.who].icon + ' ' + CREW[t.who].name + ': "' + JT_YAY[t.who] + '"', 4); if (L.wow) roboCheer();
+}
+function jtServed(t, food) {   // the box gulps, the flag springs up, the friend pops out of the door
+  JT.box = { t, k: 0 }; note(180, 0.02, 0.14, 'sine', 0.16, 90); note(120, 0.16, 0.16, 'sine', 0.16, 240);
+  for (let i = 0; i < 12; i++) puff(PA, { x: t.x, y: t.y + 1.4, z: t.z, vx: rnd(2.4), vy: 2 + Math.random() * 2.5, vz: rnd(2.4), grav: 5, life: 0.9, s0: 0.3, c0: i % 2 ? [1, 0.9, 0.4] : [0.5, 0.85, 1] });
+  jtFriendGone(); const hh = HOUSES[t.house], g = makeNPC(t.who), q = hh.door2; compactModel(g); addG(g); dressShadows(g); g.position.set(q[0], groundAt(q[0], q[1]), q[1]); g.scale.setScalar(0.01);
+  const real = W.things.find(o => o.type === 'npc' && o.who === t.who && o.mesh.visible); if (real) real.mesh.visible = false;   // there is only one of each friend
+  let pz = null; if (food) { pz = new THREE.Group(); part('a_tri', C(0xffb74d), 0, 0, 0, 0.36, 0.07, 0.36, pz); part('a_tri', C(0xffee58), 0, 0.04, 0, 0.29, 0.06, 0.29, pz); for (const [x, z] of [[0, 0.1], [-0.09, -0.06], [0.1, -0.05]]) part('a_c8', C(0xe53935), x, 0.08, z, 0.06, 0.03, 0.06, pz); compactModel(pz); addG(pz); }
+  JT.fr = { g, real, pz, t: 0, y: g.position.y, bite: 0, s: t.who === 'sparks' ? 0.9 : 1 };
+}
+function jtFriendGone() { const F = JT.fr; if (!F) return; JT.fr = null; if (F.real) F.real.mesh.visible = true; if (F.g.parent) F.g.parent.remove(F.g); if (F.pz && F.pz.parent) F.pz.parent.remove(F.pz); }
+function jtFriendStep(dt) {
+  const B = JT.box; if (B) { B.k += dt; const k = B.k / 0.7, e = Math.exp(-B.k * 5), w = Math.sin(B.k * 22) * e; B.t.flag.rotation.x = 1.4 * (1 - jtBack(Math.min(1, k))); B.t.model.scale.set(1 + w * 0.35, 1 - w * 0.3, 1 + w * 0.35); if (k >= 1.6) { B.t.model.scale.set(1, 1, 1); B.t.flag.rotation.x = 0; JT.box = null; } }
+  const F = JT.fr; if (!F) return; F.t += dt; const out = F.t > 6.5 && !dlg ? (F.out = (F.out || 0) + dt) : 0, k = Math.min(1, F.t / 0.45), s = out ? Math.max(0.01, 1 - out / 0.3) : Math.max(0.01, jtBack(k)); if (out > 0.3) return jtFriendGone();
+  const hop = Math.abs(Math.sin(F.t * 7)) * 0.32 * Math.max(0, 1 - Math.abs(F.t - 1) / 1.3), a = Math.atan2(PL.x - F.g.position.x, PL.z - F.g.position.z); F.g.scale.setScalar(s * F.s); F.g.position.y = F.y + hop; F.g.rotation.set(0, a + Math.sin(F.t * 9) * 0.12, Math.sin(F.t * 7) * 0.05);
+  if (F.pz) {   // munch, munch, munch
+    const n = Math.min(3, Math.floor(Math.max(0, F.t - 0.7) / 0.6)); F.pz.visible = n < 3 && !out; F.pz.position.set(F.g.position.x + Math.sin(a) * 0.55, F.y + hop + 0.95 + Math.sin(F.t * 10.5) * 0.06, F.g.position.z + Math.cos(a) * 0.55); F.pz.rotation.set(0.5, a + 3.14, 0); F.pz.scale.setScalar(k * (1.25 - n * 0.32));
+    if (n > F.bite) { F.bite = n; note(300 - n * 30, 0, 0.09, 'square', 0.05, 160); noise(0, 0.07, 0.05, 1800); for (let i = 0; i < 7; i++) puff(PN, { x: F.pz.position.x, y: F.pz.position.y, z: F.pz.position.z, vx: rnd(1.6), vy: 1.5, vz: rnd(1.6), grav: 9, floor: F.y + 0.05, life: 0.8, s0: 0.12, s1: 0.09, c0: i % 2 ? [1, 0.8, 0.35] : [0.9, 0.3, 0.2] }); if (n === 3) sfx.yum(); }
+  }
+}
+// ---- 🌻 the watering can and the five beds ----
+Object.assign(JT, { pour: 0, auto: null, hold: false, wx: 0, wz: 0, snd: 0, bloom: null, bees: null, water: null, wet: [0, 0, 0, 0, 0], open: [0, 0, 0, 0, 0], grow: [1, 1, 1, 1, 1] });
+const JT_COL = [0xff4081, 0xffeb3b, 0xe040fb, 0xff7043, 0xffffff, 0x40c4ff], JT_FILL = 1.5, JT_P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grav: 14, life: 0.5, s0: 0.14, s1: 0.1, c0: [0.35, 0.68, 1], c1: [0.65, 0.88, 1], a0: 0.95, floor: 0.06, bounce: 0.2 };
+const jtM = new THREE.Matrix4(), jtQ = new THREE.Quaternion(), jtE = new THREE.Euler(), jtV = new THREE.Vector3(), jtS = new THREE.Vector3(), jtH = new THREE.Vector3();
+function jtBed(max) {   // the nearest dry bed he is pointing at (or standing in)
+  if (W.id !== 'city' || !W.beds) return null; let best = null, bd = max; for (const t of W.beds) { if (S.flags['wet' + t.bed]) continue; const d = Math.hypot(t.x - PL.x, t.z - PL.z); if (d < bd && (d < 1.7 || jtOff(t) < 0.95)) { bd = d; best = t; } } JT.bd = bd; return best;
+}
+function jtPourGo() { JT.hold = true; JT.pour = Math.max(JT.pour, 0.5); }   // a tap pours a splash; a held ACTION goes on
+function jtPourAny() { if (S.job !== 'garden' || !jtFree() || !jtHands() || PL.driving || W.id !== 'city') return false; jtPourGo(); return true; }   // nothing else to do here: the can pours anywhere, just for fun
+function jtPourAt(t) {   // TALK at a bed: he turns to it and the can does the rest
+  if (S.job !== 'garden' || PL.driving || !jtHands() || S.flags['wet' + t.bed]) return false; if (JT.auto === t) { t.fill = (t.fill || 0) + 0.12; return true; }
+  if (Math.hypot(t.x - PL.x, t.z - PL.z) > 0.6) PL.face = Math.atan2(t.x - PL.x, t.z - PL.z); JT.auto = t; JT.pour = 2.6; JT.hold = false; return true;
+}
+function jtPourStep(dt) {
+  if (JT.pour <= 0) return; JT.pour -= dt; if (JT.hold && GAR.act) JT.pour = Math.max(JT.pour, 0.12); if (S.job !== 'garden' || dlg || PAN || cine || PL.driving || !jtHands()) { JT.pour = 0; JT.auto = null; return; }
+  let t = JT.auto; if (t && (S.flags['wet' + t.bed] || Math.hypot(t.x - PL.x, t.z - PL.z) > 5)) { t = JT.auto = null; JT.pour = Math.min(JT.pour, 0.15); } if (!t) t = jtBed(5.5);
+  const s = Math.sin(PL.face), c = Math.cos(PL.face), tx = t ? t.x : PL.x + s * 2.8, tz = t ? t.z : PL.z + c * 2.8, q = JT.on ? Math.min(1, dt * 9) : 1; JT.wx += (tx - JT.wx) * q; JT.wz += (tz - JT.wz) * q; if (!JT.on) { JT.on = true; JT.n.pour++; }
+  const can = JT.hand.garden; if (can) { jtH.set(0, 0.42, 0.86); can.localToWorld(jtH); } else jtH.set(PL.x + s, PL.y + 1.1, PL.z + c);
+  const gy = Math.max(0, groundAt(JT.wx, JT.wz)), T = 0.42 + Math.hypot(JT.wx - jtH.x, JT.wz - jtH.z) * 0.03, P = JT_P; P.floor = gy + (t ? 0.28 : 0.05); P.life = T + 0.16; P.grav = 14;
+  for (let i = 0; i < 9; i++) { const a = Math.random() * 6.283, fat = i > 5, r = Math.sqrt(Math.random()) * (t ? 0.85 : 0.5); P.x = jtH.x + rnd(0.08); P.y = jtH.y + rnd(0.05); P.z = jtH.z + rnd(0.08); P.vx = (JT.wx + Math.sin(a) * r * 1.2 - P.x) / T; P.vz = (JT.wz + Math.cos(a) * r * 0.75 - P.z) / T; P.vy = (gy + 0.2 - P.y) / T + 7 * T; P.s0 = fat ? 0.2 : 0.15 + Math.random() * 0.12; P.s1 = fat ? 0.36 : 0.12; P.a0 = fat ? 0.5 : 0.95; puff(fat ? PN : PW, P); }
+  if (!JT.jet) { const m = JT.jet = addG(new THREE.InstancedMesh(GEO.a_s1, new THREE.MeshBasicMaterial({ color: 0x5ccbff }), 48)); m.frustumCulled = false; m.userData.noCast = true; }
+  { const m = JT.jet; m.visible = true; for (let i = 0; i < 48; i++) { const u = ((i * 0.618 + W.t / T) % 1), a = i * 2.4, r = Math.sqrt((i * 0.377) % 1) * (t ? 0.8 : 0.5), w = 0.12 + 0.88 * u, z = 0.045 + (i % 3) * 0.013, f = u * T; jtM.compose(jtV.set(jtH.x + (JT.wx - jtH.x) * u + Math.sin(a) * r * w * 1.1, jtH.y + ((gy + 0.25 - jtH.y) / T + 7 * T) * f - 7 * f * f, jtH.z + (JT.wz - jtH.z) * u + Math.cos(a) * r * w * 0.7), jtQ.identity(), jtS.set(z, z * 1.7, z)); m.setMatrixAt(i, jtM); } m.instanceMatrix.needsUpdate = true; }   // the shower itself: fat drops along the very arc the spray flies
+  if (frameN % 14 === 0) { rippleAt(JT.wx + rnd(0.5), gy + (t ? 0.27 : 0.03), JT.wz + rnd(0.35), 0xcfefff, 1); puff(PN, { x: JT.wx + rnd(0.6), y: gy + 0.4, z: JT.wz + rnd(0.4), vy: 0.6, drag: 1.5, life: 0.6, s0: 0.3, s1: 0.9, c0: [0.9, 0.96, 1], a0: 0.25 }); }
+  JT.snd -= dt; if (JT.snd <= 0) { JT.snd = 0.16; noise(0, 0.22, 0.035, 3200, 'bandpass'); note(500 + (t ? t.fill || 0 : 0) * 700 + rnd(60), 0, 0.09, 'sine', 0.035, 900); }
+  if (t) { const f0 = t.fill || 0; t.fill = Math.min(1, f0 + dt / JT_FILL); if (t.fill >= 1) { JT.pour = JT.auto ? 0.1 : JT.pour; JT.auto = null; t.fill = 0; bedSprayed(t); } }
+}
+function jtFlower() { const g = new THREE.Group(); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283; part('a_s1', C(0xffffff), Math.sin(a) * 0.15, 0, Math.cos(a) * 0.15, 0.125, 0.04, 0.125, g); } part('a_s1', C(0xffc107), 0, 0.035, 0, 0.085, 0.06, 0.085, g); return mergeMeshes(g.children.slice(), paintedM, o => { o.updateMatrix(); return o.matrix; }).geometry; }
+function jtBeeGeo() { const g = new THREE.BufferGeometry(), w = [], n = []; for (const s of [-1, 1]) w.push(0, 0, 0.09, s * 0.24, 0, 0.17, s * 0.17, 0, -0.03, 0, 0, 0.02, s * 0.16, 0, -0.03, s * 0.12, 0, -0.18); for (let i = 0; i < 12; i++) n.push(0, 1, 0); g.setAttribute('position', new THREE.Float32BufferAttribute(w, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); return g; }
+function jtInst(geo, mat, n, col) { const m = new THREE.InstancedMesh(geo, mat, n), c = new THREE.Color(); for (let i = 0; i < n; i++) m.setColorAt(i, c.setHex(col[i % col.length])); m.frustumCulled = false; m.userData.noCast = true; m.count = 0; addG(m); return m; }
+function jtBeds(dt) {   // how the beds look: little sprouts while they wait, tall when they have drunk, blossoms that pop open and stay, and butterflies come to them
+  if (W.id !== 'city' || !W.beds) return; const job = S.job === 'garden'; let any = 0, fillT = null;
+  for (const t of W.beds) { const i = t.bed, wet = !!S.flags['wet' + i], f = t.fill || 0;
+    if (wet && !JT.wet[i]) { if (JT.seen) { JT.open[i] = 0; jtPop(t); } else JT.open[i] = 1.7; } if (!wet) JT.open[i] = 0; else if (JT.open[i] < 1.7) JT.open[i] = Math.min(1.7, JT.open[i] + dt); JT.wet[i] = wet ? 1 : 0; if (wet) { any++; t.fill = 0; } else if (f > 0) fillT = t;
+    const want = wet ? 1.75 : job ? 0.42 + f * 0.6 : 1; JT.grow[i] += (want - JT.grow[i]) * Math.min(1, dt * 7); const s = JT.grow[i], fl = t.model; fl.scale.set(1, s, 1); fl.position.y = 0.2 * (1 - s); fl.rotation.z = fillT === t && JT.pour > 0 ? Math.sin(W.t * 17) * 0.05 : 0; }
+  JT.seen = true;
+  if (fillT || JT.water) { if (!JT.water) { const m = JT.water = addG(new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.75 }))); m.userData.noCast = true; } const m = JT.water; m.visible = !!fillT; if (fillT) { const f = fillT.fill; m.position.set(fillT.x - 1.02 * (1 - f), fillT.y + 0.26, fillT.z); m.scale.set(2.04 * f, 0.07 + Math.sin(W.t * 12) * 0.012, 1.24); } }   // the water runs along the bed until it is full
+  const near = any && Math.hypot(camera.position.x + 17, camera.position.z + 19) < 60; if (!near) { if (JT.bloom) JT.bloom.visible = JT.bees.visible = false; return; }
+  if (!JT.bloom) { JT.bloom = jtInst(jtFlower(), new THREE.MeshLambertMaterial({ vertexColors: true }), 30, JT_COL); JT.bees = jtInst(jtBeeGeo(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 10, [0xffab00, 0x40c4ff, 0xff80ab, 0xffee58, 0xb388ff]); }
+  const B = JT.bloom, Z = JT.bees; let n = 0, m = 0; B.visible = true; Z.visible = !isNight();
+  for (const t of W.beds) { const i = t.bed; for (let k = 0; k < 6; k++) { const o = aClamp((JT.open[i] - 0.15 - k * 0.13) / 0.45, 0, 1), s = JT.wet[i] ? Math.max(0.001, jtBack(o)) * 1.75 : 0.001, sw = Math.sin(W.t * 2 + k + i) * 0.1; jtM.compose(jtV.set(t.x - 0.75 + (k % 3) * 0.75, t.y + 0.2 + 0.54 * JT.grow[i], t.z + (k < 3 ? -0.3 : 0.3)), jtQ.setFromEuler(jtE.set(0.45 + sw, k * 1.3, sw)), jtS.set(s, s, s)); B.setMatrixAt(n++, jtM); }
+    if (JT.wet[i] && JT.open[i] > 0.6) for (let k = 0; k < 2; k++) { const a = W.t * (0.7 + k * 0.35) + i * 2 + k * 3.1, r = 0.8 + Math.sin(W.t * 0.9 + k * 2 + i) * 0.4, in1 = Math.min(1, (JT.open[i] - 0.6) / 1.1), h = 1.25 + Math.sin(W.t * 2.3 + i + k * 2) * 0.35 + (1 - in1) * 3; jtM.compose(jtV.set(t.x + Math.sin(a) * r * 1.3, t.y + h, t.z + Math.cos(a) * r), jtQ.setFromEuler(jtE.set(-0.35, a + 1.57, Math.sin(W.t * 3 + k) * 0.3)), jtS.set(0.35 + Math.abs(Math.sin(W.t * 13 + k * 2 + i)) * 1.7, 1, 2.1)); Z.setMatrixAt(m++, jtM); } }
+  B.count = n; Z.count = m; B.instanceMatrix.needsUpdate = Z.instanceMatrix.needsUpdate = true;
+}
+function jtPop(t) { for (let k = 0; k < 6; k++) { note(523 * [1, 1.125, 1.25, 1.5, 1.667, 2][k], 0.15 + k * 0.13, 0.16, 'triangle', 0.08, 700 * [1, 1.125, 1.25, 1.5, 1.667, 2][k]); } for (let i = 0; i < 18; i++) puff(PA, { x: t.x + rnd(1), y: t.y + 0.7, z: t.z + rnd(0.6), vx: rnd(1.4), vy: 1.5 + Math.random() * 2, vz: rnd(1.4), grav: 3, life: 1.1, s0: 0.26, c0: i % 3 ? [1, 0.6, 0.85] : [1, 0.95, 0.5] }); }
+// ---- what he carries: one mesh for each thing, made the first time it is needed, taken off him when the job is done ----
+function jtBag() { const g = new THREE.Group(); part('box', C(0xd9822b), 0, 0, 0, 0.36, 0.62, 0.8, g); part('box', C(0xf6a04d), 0.05, 0.17, 0, 0.34, 0.34, 0.86, g); part('a_c8', C(0xfff176), 0.23, 0.06, 0, 0.09, 0.04, 0.09, g).rotation.z = 1.57; for (let i = 0; i < 3; i++) part('box', C([0xffffff, 0xffe0b2, 0xb3e5fc][i]), -0.05 + i * 0.05, 0.42 + i * 0.05, -0.2 + i * 0.2, 0.04, 0.42, 0.34, g).rotation.x = -0.2 + i * 0.2; const s = part('box', C(0x8d4e14), -0.3, 0.48, 0, 0.75, 0.08, 0.12, g); s.rotation.z = -0.85; compactModel(g); dressShadows(g); g.position.set(-0.84, 0.62, -0.3); g.rotation.y = 0.25 + Math.PI; return g; }
+function jtCan() { const g = new THREE.Group(), m = C(0x26c6da), d = C(0x00838f); part('a_cup', m, 0, 0, 0, 0.3, 0.44, 0.3, g).rotation.x = Math.PI; part('a_c8', d, 0, 0.23, 0, 0.23, 0.03, 0.23, g); part('a_c8', m, 0, 0.12, 0.5, 0.055, 0.66, 0.055, g).rotation.x = 0.95; part('a_cone8', C(0xffd54f), 0, 0.33, 0.79, 0.17, 0.18, 0.17, g).rotation.x = -2.2; part('a_tor', d, 0, 0.3, -0.12, 0.2, 0.24, 0.16, g).rotation.y = 1.57; part('a_s1', C(0xff4081), 0.27, 0.02, 0.06, 0.05, 0.09, 0.09, g); g.userData = {}; compactModel(g); dressShadows(g); return g; }
+function jtPizza() { const g = new THREE.Group(); part('box', C(0xfff3e0), 0, 0, 0, 1, 0.17, 1, g); part('box', C(0xe53935), 0, 0.095, 0, 1.04, 0.03, 1.04, g); part('a_c8', C(0xffca28), 0, 0.115, 0, 0.36, 0.02, 0.36, g); for (const [x, z] of [[0.12, 0.1], [-0.14, 0.05], [0.02, -0.16]]) part('a_c8', C(0xd32f2f), x, 0.13, z, 0.075, 0.02, 0.075, g); part('box', C(0x8d6e63), 0, 0.02, 0.505, 0.3, 0.05, 0.02, g);
+  const o = new THREE.InstancedMesh(mergeMeshes(g.children.slice(), paintedM, q => { q.updateMatrix(); return q.matrix; }).geometry, new THREE.MeshLambertMaterial({ vertexColors: true }), 2); o.frustumCulled = false; o.castShadow = true; return o; }
+const JT_MAKE = { mail: jtBag, garden: jtCan, pizza: jtPizza };
+const jtHas = id => S.job === id && !(id === 'mail' && S.jobLeft.includes('bag')) && !(id === 'pizza' && S.jobLeft.includes('pick'));
+const jtCarry = () => !!(JT.hand.garden && JT.hand.garden.visible || JT.hand.pizza && JT.hand.pizza.visible);   // no fidgets with his hands full
+function jtArm(x, z, e) { const U = roboMesh.userData; U.arms[0].rotation.set(x, 0, -z); U.elb[0].rotation.set(e, 0, 0); U.elb[0].updateWorldMatrix(true, false); jtH.set(0, -0.17, 0).applyMatrix4(U.elb[0].matrixWorld); roboMesh.worldToLocal(jtH); return jtH; }   // where his hand is now (the one away from Dusty, so it is seen from behind)
+function jtPose(dt) {   // from syncChars (p15), after his own pose
+  if (!PL || !roboMesh) return;
+  for (const id in JT_MAKE) { const on = mode !== 'title' && jtHas(id); let m = JT.hand[id]; if (!on) { if (m) { roboMesh.remove(m); JT.hand[id] = null; } continue; } if (!m) { m = JT.hand[id] = JT.kept[id] || (JT.kept[id] = JT_MAKE[id]()); roboMesh.add(m); } }
+  const b = JT.hand.mail; if (b) { const v = Math.hypot(PL.vx, PL.vz); b.visible = !PL.riding; b.rotation.x = PL.driving ? 0 : Math.sin(W.t * 11) * 0.02 * Math.min(8, v); }
+  const c = JT.hand.garden; if (c) { c.visible = jtHands() && !PL.driving; if (c.visible) { const on = JT.pour > 0; JT.tilt = (JT.tilt || 0) + ((on ? 1 : 0) - (JT.tilt || 0)) * Math.min(1, dt * 10); const k = JT.tilt, h = jtArm(-0.75 - 0.75 * k, 0.28 - 0.1 * k, -0.35 + 0.25 * k); c.position.set(h.x - 0.12, h.y - 0.3 + 0.75 * k, h.z + 0.1); c.scale.setScalar(1.25); c.rotation.set(k * 0.6 + (on ? Math.sin(W.t * 14) * 0.05 : 0), 0.12, 0); } }
+  const p = JT.hand.pizza; if (p) jtPizzaPose(p, dt);
+}
+// ---- 🍕 two hot boxes on one hand ----
+const JP = { x: 0, z: 0, vx: 0, vz: 0, px: 0, pz: 0, cool: 3, hop: 0, y: 0, vy: 0, was: true };
+const JT_HOT = 110; const jtHot = () => (S.jtHot || 0) < JT_HOT;
+function jtPizzaPose(m, dt) {
+  m.visible = jtHands(); if (!m.visible || dt <= 0) return; dt = Math.min(dt, 0.05); const car = !!PL.driving, s = Math.sin(PL.face), c = Math.cos(PL.face);
+  const q = Math.min(1, dt * 9), dx = (PL.vx - JP.px) * q, dz = (PL.vz - JP.pz) * q; JP.px += dx; JP.pz += dz; const ax = aClamp((dx * c - dz * s) / dt, -40, 40), az = aClamp((dx * s + dz * c) / dt, -40, 40), g = car ? 0.45 : 0.6;   // speeding up, braking and turning push the pile about
+  for (let i = 0; i < 2; i++) { const h = dt / 2; JP.vx += (-JP.x * 85 - JP.vx * 3.6 - ax * g) * h; JP.vz += (-JP.z * 85 - JP.vz * 3.6 - az * g) * h; JP.x = aClamp(JP.x + JP.vx * h, -0.6, 0.6); JP.z = aClamp(JP.z + JP.vz * h, -0.6, 0.6); }
+  const L = Math.hypot(JP.x, JP.z), land = PL.ground && !JP.was; JP.was = PL.ground; JP.cool -= dt; if (JP.hop <= 0 && JP.cool <= 0 && mode === 'play' && !dlg && (L > 0.34 || land)) { JP.hop = 0.0001; JP.cool = 6; JT.n.hop++; showMsg(['WHOA-OA-OA! 🍕', 'Wibble... WOBBLE! 🍕', 'Uh-oh, flying pizza! 🍕'][JT.n.hop % 3], 0.8); note(330, 0, 0.5, 'triangle', 0.09, 990); }
+  if (JP.hop > 0) { JP.hop += dt / 0.85; if (JP.hop >= 1) { JP.hop = 0; JP.x *= 0.3; JP.z *= 0.3; sfx.pop(); note(196, 0, 0.12, 'sine', 0.12, 140); if (!dlg) showMsg('GOT IT! Phew! 😅', 1); roboAnim().sq.v -= 3; } }
+  const n = Math.max(0, Math.min(2, S.jobLeft.length)), up = JP.hop > 0 ? Math.sin(JP.hop * Math.PI) : 0; let bx, by, bz; if (car) { bx = 0; by = 0.95; bz = -1.15; } else { const h = jtArm(-0.35, 2.05, -0.25); bx = h.x - 0.42; by = h.y + 0.2; bz = h.z + 0.05; }
+  for (let i = 0; i < n; i++) { const k = i + 0.35, sp = JP.hop > 0 ? JP.hop * 6.283 * (i ? -1 : 1) : 0, cs = car ? 1.1 : 0.95; jtM.compose(jtV.set(bx + JP.x * k * 0.75, by + i * 0.2 + up * (0.7 + i * 0.5), bz + JP.z * k * 0.75), jtQ.setFromEuler(jtE.set(JP.z * 0.55 * (1 + i * 0.4), (i ? 0.12 : -0.05) + sp, -JP.x * 0.55 * (1 + i * 0.4))), jtS.set(cs, cs, cs)); m.setMatrixAt(i, jtM); }
+  m.count = n; m.instanceMatrix.needsUpdate = true;
+  if (n && jtHot() && mode === 'play' && frameN % 9 < 1 && JP.fr !== frameN) { JP.fr = frameN; jtH.set(bx + rnd(0.3), by + n * 0.2, bz + rnd(0.3)); roboMesh.localToWorld(jtH); puff(PN, { x: jtH.x, y: jtH.y, z: jtH.z, vx: PL.vx * 0.5 + rnd(0.15), vy: 1, vz: PL.vz * 0.5 + rnd(0.15), drag: 0.8, wob: 0.4, life: 1.1, s0: 0.22, s1: 0.75, c0: [1, 1, 1], a0: 0.5 }); }
+}
+const JT_BITE = { robo2: 'CHOMP! Beep beep... YUMMY! Pizza power!', pink: 'Nom nom! It has a heart-shaped pepperoni!', glint: 'Ting! The cheese is so shiny! Munch!', time: 'Tick tock, pizza o\'clock! CHOMP!', music: 'Mmm! It tastes like a happy song! 🎵', sparks: 'WOOF! Chomp chomp chomp! All gone!', baby: 'NOM NOM! Cheese on my nose! Hee hee!', pages: 'Purr! Is that... fish pizza? My favorite!' };
+function jtTip() { const hot = jtHot(); if (hot) { S.bucks += 2; JT.n.tip++; hudKey = ''; sfx.coin(); } return hot; }   // still hot: a little extra. Cold pizza is fine too
+const jtBite = (who, hot) => JT_BITE[who] + (hot ? ' And still HOT! Here is a tip: +2 💵' : ' Thank you, Robo!');
+function jtStep(dt) {   // from frame (p15), while playing
+  if (JT.W !== W) { JT.W = W; JT.let = JT.fr = JT.box = JT.bloom = JT.bees = JT.jet = JT.water = JT.auto = null; JT.miss = 0; JT.pour = 0; JT.seen = false; JT.grow.fill(1); }
+  dt = Math.min(dt, 0.05); jtLetStep(dt); jtFriendStep(dt); jtPourStep(dt); if (JT.pour <= 0) { JT.on = false; if (JT.jet) JT.jet.visible = false; } jtBeds(dt);
+  if (S.job === 'pizza' && jtHas('pizza') && !dlg && !PAN && !cine) S.jtHot = (S.jtHot || 0) + dt;
+}
+// ======================= 🛒 🐾 🚒 🍦 THE JOBS, PLAYED, inside the shops (cycle 25): names ji / JI_ =======================
+// Four of Ben's jobs with a real thing in Robo's hands. The counting stays in p10 (jobDo); the props live only while the job is on (jiSetup / jiClear, asked every frame by jiStep, so a reload or a walk out needs nothing).
+//   server: tubs (a scoop each), shakers, a cone with a tower that wobbles, a customer who licks it. firefighter: a sponge (press, hold or walk about), a hose that is HELD while the flame shrinks. grocer: crates. pethelp: a bag he shakes.
+// Hooks: p10 nothing; p12 restock, fillBowl, washSpot, sprayTarget, spawnCustomers call in here; p14 action, jobLoc, the prompt; p15 jiStep, jiPose.
+const JI = { W: null, job: null, kind: null, m: null, x: false, q: [], own: [], sol: [], eat: [], cone: null, sw: { x: 0, v: 0 }, sx: { x: 0, v: 0 }, vx: 0, vz: 0, n: 0, sc: 0, spr: 0, sprT: 0, sprN: 0, pour: null, crate: false, runs: [], act: 0, px: 0, pz: 0, whoa: 0 }, JI_MAX = 5;
+addEventListener('keydown', e => { if (e.key === 'x' || e.key === 'X' || (e.key === 'Enter' && !dlg && !PAN)) JI.x = true; }); addEventListener('keyup', e => { if (e.key === 'x' || e.key === 'X' || e.key === 'Enter') JI.x = false; }); addEventListener('blur', () => { JI.x = false; });
+const jiFree = o => { if (!o) return; if (o.parent) o.parent.remove(o); o.traverse(q => { if (q.isMesh && q.geometry.type === 'BufferGeometry') q.geometry.dispose(); }); };
+const jiMake = fn => { const g = new THREE.Group(); fn(g); compactModel(g); dressShadows(g); return g; };
+const jiLater = (t, fn) => JI.q.push({ t, fn });
+const jiDo = (k, msg) => { if (S.jobLeft.length > 1) jobDo(k, msg); else { showMsg(msg, 1.4); jiLater(1.5, () => jobDo(k, msg)); } };   // the last one waits a moment, so the thank-you is seen before the pay
+const jiSpk = (x, y, z, n = 10, c = [1, 0.95, 0.6]) => { for (let i = 0; i < n; i++) puff(PA, { x: x + rnd(0.3), y: y + rnd(0.3), z: z + rnd(0.3), vx: rnd(2), vy: 0.6 + Math.random() * 2, vz: rnd(2), grav: 3, life: 0.7, s0: 0.2, s1: 0.03, c0: c }); };
+function jiHold(kind, m, y = 0.95, z = 0.75) { jiFree(JI.m); JI.kind = kind; JI.m = m; if (m) { m.position.set(0, y, z); roboMesh.add(m); } }
+function jiSpot(x, z, what, fn, r = 1.3) { const t = station(x, z, what, fn, { r }); JI.own.push(t.mesh); return t; }
+const jiAdd = o => { addG(o); JI.own.push(o); return o; };
+function jiStand(x, z, fx, fz, t = 0.9) { JI.side = { x, z, fx, fz, t }; }   // he steps beside his work, so his back does not hide it
+function jiSolid(...a) { const s = boxS(...a); JI.sol.push(s); return s; }
+function jiClear() {
+  jiHold(null, null); for (const o of JI.own) { if (JI.W && JI.W.things) JI.W.things = JI.W.things.filter(t => t.mesh !== o); jiFree(o); } for (const s of JI.sol) if (s) s.alive = false;
+  JI.own = []; JI.sol = []; JI.cone = null; JI.pour = null; JI.crate = false; JI.tubs = JI.tops = JI.stack = null; JI.side = null; if (JI.W !== W) { JI.runs = []; JI.eat = []; }   /* the last customer goes on licking after the pay */
+}
+function jiSetup() {   // a new room, or the job began or ended here
+  const was = JI.W, q = JI.q; jiClear(); JI.W = W; JI.job = S.job; if (was !== W) { JI.q = []; for (const o of q) o.fn(); JI.job = S.job; }   /* he left before the last thank-you: it still counts */
+  if (W.id === 'icecream' && S.job === 'server') jiIce(); if (W.id === 'fire') jiFire(); if (W.id === 'grocery' && S.job === 'grocer') jiShop(); if (W.id === 'pets' && S.job === 'pethelp') jiPets();
+  if (JI.sol.length) drawMiniBase();
+}
+// ======================= 🍦 ICE CREAM SERVER =======================
+const jiPart = B => { const g = coneModel(B); g.scale.setScalar(1); compactModel(g); return g; };
+function jiIce() {
+  JI.tubs = FLAVORS.map((f, i) => { const x = -3.2 + i, t = jiSpot(x, -1.75, f[0] + ' Scoop ' + f[1], () => jiScoop(i), 1.25), l = emo(t, f[0], 1.95, 0.72); l.position.z = -1.25; return t; });
+  const T = jiAdd(jiMake(g => { part('box', C(0xffffff), 7.2, 0.95, -1.2, 1.1, 0.12, 5.9, g); part('box', C(0x4dd0e1), 7.25, 0.45, -1.2, 0.9, 0.9, 5.6, g);
+    TOPS.forEach((t, i) => { const z = -3.6 + i * 1.2, c = [0xff4081, 0xd50000, 0x5d4037, 0xffa726, 0xe3f2fd][i]; part('c', C(c), 7.1, 1.3, z, 0.22, 0.56, 0.22, g); part('c', C(0xcfd8dc), 7.1, 1.62, z, 0.24, 0.1, 0.24, g); part('s', C(0xeceff1), 7.1, 1.68, z, 0.2, 0.13, 0.2, g); }); }));
+  T.name = 'ji tops'; jiSolid(6.65, 7.8, -4.2, 1.8, 0, 1.1);
+  JI.tops = TOPS.map((q, i) => { const t = jiSpot(5.95, -3.6 + i * 1.2, q[0] + ' Shake ' + q[1], () => jiShake(i), 1.3), l = emo(t, q[0], 2.2, 0.8); l.position.x = 1.15; return t; });
+  if (W.iceT) { W.iceT.x = 3.5; W.iceT.z = -1.5; W.iceT.r = 1.1; W.iceT.mesh.position.set(3.5, 0, -1.5); }   // the old counter menu stays, at the free end
+}
+function jiBubble(t, want) {   // what he wants, as a picture: the real cone in a thought bubble
+  const b = makeLabel(' ', { w: 128, h: 128, size: 10, sx: 1.35, noStroke: true, bg: 'rgba(255,255,255,1)' }); b.position.set(0, 2.3, 0); t.mesh.add(b); const e = emo(t, TOPS[want[1]][0], 2.0, 0.56); e.position.set(0.44, 2.0, 0.5); e.renderOrder = 5;
+  const c = jiPart({ cone: 0, scoops: [want[0]], tops: [want[1]] }); c.scale.setScalar(0.74); t.mesh.add(c); t.bub = [b, c, e];
+}
+function jiConeUp() {   // (re)build what is in his hands
+  const B = JI.cone; if (!B) return jiHold(null, null); const g = new THREE.Group(); g.userData.sc = [];
+  g.add(jiPart({ cone: 0, scoops: [], tops: [] })); B.scoops.forEach((f, i) => { const m = part('s', C(FLAVORS[f][2]), 0, 0.85 + i * 0.36, 0, 0.34, 0.28, 0.34, g); g.userData.sc.push(m); });
+  if (B.tops.length) { const t = jiPart({ cone: null, scoops: [], tops: B.tops }); t.scale.setScalar(1.5); g.add(t); g.userData.top = t; } g.scale.setScalar(1.05); dressShadows(g); jiHold('cone', g, 0.72, 0.78);
+}
+function jiScoop(i) {
+  if (!JI.cone) { JI.cone = { cone: 0, scoops: [], tops: [] }; } const B = JI.cone, n = B.scoops.length; if (n >= JI_MAX) { B.scoops.pop(); showMsg('Too tall! Swap the top one! 🍨', 1.4); }
+  B.scoops.push(i); jiConeUp(); const k = B.scoops.length; JI.sw.v += 3; roboMesh.userData.castT = 0.25; note(300 + k * 90, 0, 0.12, 'sine', 0.14, 160); note(440 + k * 110, 0.09, 0.14, 'triangle', 0.1, 700 + k * 120);
+  const c = kyCol.setHex(FLAVORS[i][2]); for (let q = 0; q < 8; q++) puff(PN, { x: -3.2 + i + rnd(0.2), y: 1.45, z: -2.9, vx: rnd(1), vy: 1.6 + Math.random(), vz: 1 + rnd(1), grav: 7, life: 0.6, s0: 0.16, s1: 0.08, c0: [c.r, c.g, c.b], a0: 0.9 });
+  if (n < JI_MAX) showMsg(['', 'PLOP! ' + FLAVORS[i][0], 'PLOP PLOP! 🍨', 'Three! Yum yum yum!', 'FOUR! Careful!', 'WHOA! Wobble tower! 🗼'][k], 1.1);
+}
+function jiShake(i) {
+  if (!JI.cone || !JI.cone.scoops.length) { sfx.nope(); return showMsg('Get a scoop first! 🍨', 1.4); } const B = JI.cone; roboMesh.userData.castT = 0.35; JI.sw.v += 2; [0, 0.09, 0.18].forEach((t, q) => note(1500 + q * 220, t, 0.05, 'square', 0.035));
+  const s = Math.sin(PL.face), c = Math.cos(PL.face), y = PL.y + 1.9 + B.scoops.length * 0.38; for (let q = 0; q < 14; q++) puff(PN, { x: PL.x + s * 0.8 + rnd(0.2), y: y + rnd(0.2), z: PL.z + c * 0.8 + rnd(0.2), vy: -0.6, grav: 5, life: 0.5, s0: 0.09, s1: 0.08, c0: [[1, 0.3, 0.6], [1, 0.9, 0.2], [0.3, 0.8, 1], [0.5, 1, 0.3]][q % 4], a0: 1 });
+  if (!B.tops.includes(i)) B.tops.push(i); jiConeUp(); showMsg('Shake shake! ' + TOPS[i][0], 1);
+}
+function jiServe(t) {   // TALK at a customer
+  const w = t.want, F = FLAVORS[w[0]], P = TOPS[w[1]], B = JI.cone; if (!B || !B.scoops.length) { t.hop = 20; sfx.talk(); return showTip('🧒 ' + F[0] + ' ' + F[1] + ' and ' + P[0] + ' ' + P[1] + ', please!', 5); }
+  const a = B.scoops.includes(w[0]), b = B.tops.includes(w[1]);
+  if (!a || !b) { t.hop = 34; JI.giggle = t; note(700, 0, 0.09, 'triangle', 0.09, 900); note(780, 0.12, 0.09, 'triangle', 0.09, 980); note(860, 0.24, 0.12, 'triangle', 0.09, 640); showMsg('"Hee hee! That\'s not mine!" 😄', 1.8); return showTip('🧒 ' + (a ? 'Yes, ' + F[0] + '! Now add ' + P[0] + ' ' + P[1] + '!' : 'I want ' + F[0] + ' ' + F[1] + (b ? '!' : ' and ' + P[0] + ' ' + P[1] + '!')), 6); }
+  const m = JI.m; roboMesh.remove(m); JI.m = null; JI.cone = null; JI.kind = null; m.position.set(0, 0.75, 0.75); t.mesh.add(m); if (t.bub) t.bub.forEach(o => { o.visible = false; }); t.gone = true; W.custT = W.custT.filter(q => q !== t);
+  JI.eat.push({ t, m, k: 0, n: 0 }); showTip('🧒 ' + ['"SLURP! It is PERFECT! Hee hee!"', '"YUM YUM YUM! You are the best Ice Cream Robo!"', '"Oh wow! Brrr! Yummy! Look, I am dancing!"'][t.slot % 3], 4); jiDo('cust:' + t.slot, '🍦 Happy customer!');
+}
+function jiEat(dt) {
+  for (let i = JI.eat.length - 1; i >= 0; i--) { const e = JI.eat[i], g = e.m, sc = g.userData.sc; e.k += dt; const n = Math.floor(e.k / 0.42);
+    if (n > e.n && n < 6) { e.n = n; note(260 + n * 40, 0, 0.16, 'sine', 0.11, 620 + n * 60); jiSpk(e.t.x, e.t.y + 1.7, e.t.z + 0.7, 4, [1, 0.8, 0.9]); }
+    const k = Math.max(0.02, 1 - e.k / 2.6); g.position.set(Math.sin(e.k * 15) * 0.05, 0.75 + (1 - k) * 0.3, 0.75 - Math.abs(Math.sin(e.k * 7.5)) * 0.14); sc.forEach(s => s.scale.setScalar(0.3 * (0.3 + 0.7 * k))); g.scale.setScalar(1.05 * (0.4 + 0.6 * k));
+    e.t.mesh.position.y = e.t.y + Math.abs(Math.sin(e.k * 8)) * 0.4; e.t.mesh.rotation.y = e.k > 1.2 ? (e.k - 1.2) * 5 : Math.sin(e.k * 8) * 0.35;   /* he dances, and twirls away */
+    if (e.k > 3.4) { for (let q = 0; q < 16; q++) puff(PN, { x: e.t.x + rnd(0.4), y: e.t.y + 0.4 + Math.random() * 1.5, z: e.t.z + rnd(0.4), vx: rnd(1.4), vy: 1, vz: rnd(1.4), life: 0.7, s0: 0.3, s1: 0.7, c0: [1, 0.85, 0.93], a0: 0.7 }); jiSpk(e.t.x, 1.4, e.t.z, 14); e.t.mesh.visible = false; for (const s of W.solids) if (s.cyl && Math.hypot(s.x - e.t.x, s.z - e.t.z) < 0.05) s.alive = false; jiFree(g); JI.eat.splice(i, 1); }
+  }
+}
+// ======================= 🚒 FIREFIGHTER =======================
+const JI_N = 7, jiMx = new THREE.Matrix4(), jiQ = new THREE.Quaternion(), jiP = new THREE.Vector3(), jiS = new THREE.Vector3();
+const JI_PAT = [[0, 0.05, 0.42], [-0.55, 0.28, 0.32], [0.55, 0.24, 0.34], [-0.42, -0.34, 0.3], [0.45, -0.32, 0.31], [0.05, 0.5, 0.26], [-0.02, -0.52, 0.27]];
+function jiMud(t) { const p = t.scr || 0; JI_PAT.forEach(([a, b, r], i) => { const k = Math.min(1, Math.max(0.001, (i + 1) - p * JI_N)), side = t.slot === 2; jiP.set(side ? a : 0, b, side ? 0 : a); const s = r * k; jiS.set(side ? s : 0.07 * k, s * 0.86, side ? 0.07 * k : s); t.dirt.setMatrixAt(i, jiMx.compose(jiP, jiQ, jiS)); }); t.dirt.instanceMatrix.needsUpdate = true; }
+function jiFire() {
+  if (W.washT[0].dirt.isInstancedMesh) return; for (const t of W.washT) { const o = t.dirt, m = new THREE.InstancedMesh(GEO.s, C(0x5d4037), JI_N); m.position.copy(o.position); m.visible = o.visible; m.frustumCulled = false; m.receiveShadow = true; W.group.remove(o); addG(m); t.dirt = m; t.scr = 0; jiMud(t); }
+}
+const jiSponge = () => jiMake(g => { part('rbox', C(0xffd54f), 0, 0, 0, 0.5, 0.28, 0.34, g); part('rbox', C(0x66bb6a), 0, 0, 0.18, 0.5, 0.28, 0.1, g); for (let i = 0; i < 9; i++) part('s', C(0xffffff), Math.sin(i * 2.4) * 0.24, 0.06 + Math.cos(i * 1.7) * 0.13, 0.24 + (i % 3) * 0.04, 0.09 + (i % 3) * 0.03, undefined, undefined, g); });
+const jiHose = () => jiMake(g => { const r = part('c', C(0xffc107), 0, 0.1, 0.25, 0.11, 0.5, 0.11, g); r.rotation.x = Math.PI / 2; const n = part('c', C(0xe53935), 0, 0.1, 0.52, 0.17, 0.16, 0.17, g); n.rotation.x = Math.PI / 2; for (let i = 0; i < 9; i++) { const k = i / 8, q = part('c', C(i % 2 ? 0xd32f2f : 0xef5350), 0.05 + Math.sin(k * 3) * 0.5, 0.08 - k * k * 0.98, -k * 1.5, 0.1, 0.32, 0.1, g); q.rotation.x = Math.PI / 2 - k * 0.7; } });
+function jiScrub(t, amt) {
+  const b = Math.floor((t.scr || 0) * JI_N); t.scr = Math.min(1, (t.scr || 0) + amt); jiMud(t); JI.sc = 0.4; const D = t.dirt.position, o = t.slot === 2 ? [0, 0.15] : t.slot === 0 ? [-0.15, 0] : [0.15, 0];
+  if (frameN % 3 === 0 || amt > 0.1) for (let i = 0; i < (amt > 0.1 ? 9 : 2); i++) puff(PN, { x: D.x + o[0] + rnd(t.slot === 2 ? 0.6 : 0.05), y: D.y + rnd(0.5), z: D.z + o[1] + rnd(t.slot === 2 ? 0.05 : 0.6), vx: o[0] * 5 + rnd(0.4), vy: 0.3 + rnd(0.4), vz: o[1] * 5 + rnd(0.4), grav: 1.4, life: 0.9, s0: 0.16 + Math.random() * 0.14, s1: 0.32, c0: [1, 1, 1], a0: 0.9 });
+  const n = Math.floor(t.scr * JI_N); if (n > b) { noise(0, 0.09, 0.07, 2600, 'bandpass'); note(500 + n * 90, 0, 0.08, 'triangle', 0.09, 800 + n * 110); const q = JI_PAT[Math.min(n, JI_N) - 1]; jiSpk(D.x + o[0] + (t.slot === 2 ? q[0] : 0), D.y + q[1], D.z + o[1] + (t.slot === 2 ? 0 : q[0]), 5, [0.8, 0.95, 1]); }
+  if (t.scr >= 0.999) { t.dirt.visible = false; sfx.sparkle(); jiSpk(D.x + o[0] * 2, D.y, D.z + o[1] * 2, 26, [1, 1, 0.85]); jiDo('wash:' + t.slot, '✨ Squeaky clean! ✨'); if (!S.job) showMsg('✨ Squeaky clean! ✨', 1.4); if (W.washT.every(w => !w.dirt.visible)) { S.flags.washed = 1; if (S.flags.rang) doneTask('truck'); else showTip('🧹 Dusty: The truck is clean! Now ring the big bell! 🔔', 4); } }
+}
+function jiWash(t) { if (!t.dirt.visible) return showMsg('Sparkly clean! ✨', 1); jiFire(); jiScrub(t, 0.17); if (t.dirt.visible) showMsg('Scrub scrub! 🧽', 0.7); }
+function jiSpray() { JI.sprN = Math.max(JI.sprN, 0.5); if (!W.drillFlame.visible) showMsg('The fire is out! 💦 Splash!', 1.2); }
+function jiFireStep(dt) {
+  jiFire(); const p = PL, near = !dlg && !PAN ? nearestTalk() : null, fl = W.drillFlame, atS = Math.hypot(p.x - W.sprayT.x, p.z - W.sprayT.z) < 3.4; let w = null, bd = 2.4; for (const t of W.washT) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (t.dirt.visible && d < bd) { bd = d; w = t; } }
+  const want = atS && (fl.visible || JI.sprN > 0) ? 'hose' : w || (S.job === 'firefighter' && W.washT.some(t => t.dirt.visible)) ? 'sponge' : S.job === 'firefighter' && fl.visible ? 'hose' : null; if (JI.kind !== want) jiHold(want, want === 'hose' ? jiHose() : want ? jiSponge() : null, want === 'hose' ? 0.9 : 1.1, 0.72);
+  if (w && bd < 1.5 && !dlg) { const mv = Math.min(0.2, Math.hypot(p.x - JI.px, p.z - JI.pz)); if (JI.x && near === w) jiScrub(w, dt * 0.55); else if (mv > 0.012 && p.ground) jiScrub(w, mv * 0.14); } JI.px = p.x; JI.pz = p.z;
+  JI.sprN = Math.max(0, JI.sprN - dt); const on = !dlg && atS && (JI.sprN > 0 || (JI.x && near === W.sprayT)); JI.act = on ? 0.15 : JI.act;
+  if (on) { const g = W.target.position, a = Math.atan2(g.x - p.x, g.z - p.z); p.face = a; JI.sprT -= dt; if (JI.sprT <= 0) { JI.sprT = 0.4; const s = Math.sin(a), c = Math.cos(a); waterStream(new THREE.Vector3(p.x + s * 1.3, p.y + 1.05, p.z + c * 1.3), new THREE.Vector3(g.x, 1.1, g.z)); noise(0, 0.45, 0.06, 1900, 'bandpass'); }
+    if (fl.visible) { JI.fl = Math.max(0, (JI.fl === undefined ? 1 : JI.fl) - dt / 2.4); if (frameN % 5 === 0) puff(PN, { x: g.x + rnd(0.6), y: 1.3, z: g.z + 0.2, vy: 1.8, vx: rnd(0.5), life: 0.9, s0: 0.3, s1: 0.9, c0: [0.95, 0.97, 1], a0: 0.5 });
+      if (JI.fl <= 0) { fl.visible = false; noise(0, 1.1, 0.1, 5200, 'highpass'); for (let i = 0; i < 26; i++) puff(PN, { x: g.x + rnd(0.8), y: 0.8 + Math.random(), z: g.z + 0.2 + rnd(0.2), vx: rnd(0.9), vy: 1.4 + Math.random() * 1.6, vz: rnd(0.6), drag: 0.6, life: 1.6, s0: 0.4, s1: 1.4, c0: [1, 1, 1], a0: 0.55 }); if (S.job === 'firefighter') jiDo('spray', 'Tssss! 💦 The fire is OUT!'); else showMsg('Tssss! 💦 The fire is OUT!', 1.8); } } } else JI.sprT = 0;
+  if (fl.visible) { if (JI.flW !== W) { JI.flW = W; JI.fl = 1; fl.userData.s0 = fl.scale.x; } const k = JI.fl, s = (0.45 + 1.25 * k) * 1.4 * (1 + Math.sin(W.t * 11) * 0.05); fl.scale.set(s, s * (1 + Math.sin(W.t * 17) * 0.07), 1); fl.position.y = 0.55 + s * 0.42; }
+}
+// ======================= 🛒 GROCERY CLERK =======================
+const jiCrate = () => jiMake(g => { part('box', C(0xe0a860), 0, 0.04, 0, 0.92, 0.08, 0.72, g); for (const q of [-1, 1]) for (const y of [0.14, 0.38]) { part('box', C(0xd9984a), 0, y, q * 0.34, 0.92, 0.17, 0.05, g); part('box', C(0xc98a3e), q * 0.44, y, 0, 0.05, 0.17, 0.68, g); } for (let i = 0; i < 8; i++) part('s', C([0xe53935, 0xffb300, 0x7cb342, 0xff7043][i % 4]), -0.3 + (i % 4) * 0.2, 0.44, i < 4 ? -0.15 : 0.15, 0.13, undefined, undefined, g); });
+function jiShop() {
+  JI.stack = jiSpot(9.5, -1.1, '📦 Pick up a crate', () => jiLift(), 1.7); JI.pile = [[0, 0], [0, 0.62], [0, 1.24], [0.0, 1.86]].map(([a, y], i) => { const c = jiCrate(); c.position.set(10.85 + a, y, -1.1); c.rotation.y = Math.PI / 2 + (i % 2 ? 0.12 : -0.06); return jiAdd(c); }); jiSolid(10.4, 11.4, -1.65, -0.55, 0, 2.4); jiPile();
+  if (W.shelfT) W.shelfT.forEach(t => { t.talk = !(t.jiOk = !jobHas('shelf:' + t.slot)); });
+}
+function jiPile() { const n = W.shelfT.filter(t => jobHas('shelf:' + t.slot) && !t.jiOk).length - (JI.crate ? 1 : 0); JI.pile.forEach((c, i) => { c.visible = i < n; }); JI.stack.talk = n > 0 && !JI.crate; }
+function jiLift() { if (JI.crate) return; JI.crate = true; jiHold('crate', jiCrate(), 0.72, 0.85); jiPile(); roboAnim().sq.v -= 4; note(160, 0, 0.16, 'triangle', 0.13, 300); note(330, 0.12, 0.12, 'triangle', 0.08, 440); showMsg('Hup! A crate of food! 📦', 1.4); }
+function jiStock(t) {   // from restock (p12): TALK at a gap
+  if (!jobHas('shelf:' + t.slot) || t.jiOk) return showMsg(S.job === 'grocer' ? 'This shelf is full! 👍' : 'Grocery Clerk job: pick it at City Hall!', 1.4); t.jiOk = true; t.talk = false; jiStand(t.x, t.z - 1.2, t.box.position.x, t.z + 0.2, 1.6); const own = JI.crate, from = new THREE.Vector3(), to = t.box.position.clone(); to.y = 1.55; let c;
+  if (own) { c = JI.m; c.getWorldPosition(from); roboMesh.remove(c); JI.m = null; JI.kind = null; JI.crate = false; } else { c = jiCrate(); from.set(dusty.x, dusty.y + 1.2, dusty.z); dusty.hop = 30; sfx.whoosh(); showTip('🧹 Dusty: Catch! Whee!', 3); }
+  addG(c); jiPile(); const dur = own ? 0.3 : 0.6, w = W; roboMesh.userData.castT = 0.3; tween(dur, k => { if (W !== w) return; c.position.lerpVectors(from, to, k); c.position.y += Math.sin(k * Math.PI) * (own ? 0.35 : 1.6); c.rotation.y = own ? t.x < 0 ? 1.57 : -1.57 : k * 7.85; });
+  jiLater(dur, () => { if (W !== w) return; note(130, 0, 0.12, 'triangle', 0.15, 90); t.box.visible = true; t.box.scale.setScalar(0.05); });   /* the crate itself stays on the shelf */
+  const X = t.box.position.x, sg = X < 0 ? 1 : -1; for (let i = 0; i < 6; i++) jiLater(dur + 0.12 + i * 0.16, () => { if (W !== w) return; const f = FOODS[(t.slot * 3 + i * 2) % FOODS.length], l = makeLabel(f[0], { w: 128, h: 128, size: 100, sx: 0.6, noStroke: true }), y = i < 3 ? 1.35 : 0.72; l.position.set(X + sg * 0.72, y, t.z + ((i % 3) - 1) * 0.4); addG(l); const s = l.scale.x; tween(0.28, k => { l.scale.setScalar(s * (k < 0.7 ? k / 0.7 * 1.35 : 1.35 - (k - 0.7) / 0.3 * 0.35)); }); note([523, 587, 659, 784, 880, 1047][i], 0, 0.16, 'triangle', 0.12, [523, 587, 659, 784, 880, 1047][i] * 1.3); jiSpk(l.position.x, y, l.position.z, 3); });
+  if (S.jobLeft.length > 1) jobDo('shelf:' + t.slot, 'Pop pop POP! 🍎'); else jiLater(2.0, () => jobDo('shelf:' + t.slot, 'Pop pop POP! 🍎'));
+}
+// ======================= 🐾 PET SHOP HELPER =======================
+const JI_YUM = { turtle: 'Slow... and... YUMMY! Thank you!', fluff: 'Poof! Fluffy, crunchy, YUM!', puppy: 'Woof! CRUNCH CRUNCH! Thank you, Robo!', kitten: 'Meow! Nom nom nom! Purrrr!', bunny: 'Hop hop! Munch munch! Yum!', hamster: 'Squeak! My cheeks are FULL!', parrot: 'Squawk! Robo is the BEST! Squawk!', dino: 'RAWR! That means thank you!', dragon: 'Rawr! Crunchy! Hic! Oops, a spark!', penguin: 'Honk honk! Is there fish in it? YUM!', fish: 'Blub blub! Bubbly yum!' };
+const jiBag = () => jiMake(g => { part('rbox', C(0xff8a3d), 0, 0.42, 0, 0.62, 0.84, 0.36, g); part('box', C(0xfff3e0), 0, 0.42, 0.185, 0.42, 0.42, 0.02, g); part('box', C(0xe65100), 0, 0.86, 0, 0.6, 0.1, 0.24, g); part('s', C(0x8d6e63), 0, 0.36, 0.2, 0.11, 0.09, 0.03, g); for (let i = 0; i < 3; i++) part('s', C(0x8d6e63), -0.11 + i * 0.11, 0.5 + (i === 1 ? 0.04 : 0), 0.2, 0.05, 0.05, 0.03, g); });
+function jiPets() { jiHold('bag', jiBag(), 0.85, 0.72); W.bowlT.forEach(t => { t.fill = jobHas('bowl:' + t.slot) ? 0 : 1; t.talk = !t.fill; }); }
+function jiFeed(t) {   // from fillBowl (p12): a press of TALK pours it all, ACTION as long as he holds it
+  if (!jobHas('bowl:' + t.slot) || t.fill >= 1) return showMsg(S.job === 'pethelp' ? 'This bowl is full! 👍' : 'Pet Shop Helper job: pick it at City Hall!', 1.4); if (!JI.pour) { const q = t.x > 6 ? -1 : t.x < -6 ? 1 : PL.x < t.x ? -1 : 1; t.sd = q; jiStand(t.x + q * 1.15, t.z + 0.1, t.x, t.z, 1.7); } JI.pour = { t, left: actPressed ? 0.35 : 9 };
+}
+function jiPetsStep(dt) {
+  if (W.bowlT) { let h = false; if (JI.kind === 'bag') for (const t of W.bowlT) if (t.talk && Math.hypot(t.x - PL.x, t.z - PL.z) < t.r) h = true; for (const t of W.petsT) t.talk = !h; }   /* beside an empty bowl with the bag, TALK is the bowl's */
+  if (JI.kind === 'bag' && JI.x && !JI.pour && !dlg && !PAN && !cine) { const t = nearestTalk(); if (t && W.bowlT.includes(t) && jobHas('bowl:' + t.slot)) jiFeed(t); }   /* held since before he got here, or since a speech box: it pours all the same */
+  const p = PL, P = JI.pour; if (P) {
+    const t = P.t; if (JI.x && !dlg) P.left = Math.max(P.left, 0.08); P.left -= dt; if (P.left <= 0 || Math.hypot(p.x - t.x, p.z - t.z) > t.r + 0.5 || dlg) JI.pour = null; else {
+      const d = Math.hypot(t.x - p.x, t.z - p.z); JI.act = 0.12; t.fill = Math.min(1, t.fill + dt / 1.5); t.food.visible = true; t.food.scale.set(0.2 + 0.14 * t.fill, 0.05 + 0.13 * t.fill, 0.2 + 0.14 * t.fill);
+      const s = Math.min(1.2, d); for (let i = 0; i < 2; i++) { const k = 0.35, x = p.x + Math.sin(p.face) * 1.1, z = p.z + Math.cos(p.face) * 1.1; puff(PW, { x, y: p.y + 1.35, z, vx: (t.x - x) / k + rnd(0.5), vy: 0.1, vz: (t.z - z) / k + rnd(0.5), grav: 16, floor: 0.1, bounce: 0.45, life: 0.7, s0: 0.13, s1: 0.12, c0: i ? [0.62, 0.36, 0.16] : [0.8, 0.5, 0.22], a0: 1 }); }
+      if (frameN % 6 === 0) { note(900 + Math.random() * 500, 0, 0.03, 'square', 0.03); noise(0, 0.05, 0.05, 3000, 'bandpass'); }
+      if (t.fill >= 1) { JI.pour = null; t.talk = false; note(523, 0, 0.1, 'triangle', 0.1, 784); jiCome(t); jiDo('bowl:' + t.slot, '🥣 Full to the top!'); } } }
+  for (let i = JI.runs.length - 1; i >= 0; i--) { const r = JI.runs[i], t = r.t; r.k += dt; if (r.ph === 0 || r.ph === 2) { const x = r.ph ? r.hx : r.tx, z = r.ph ? r.hz : r.tz, dx = x - t.x, dz = z - t.z, d = Math.hypot(dx, dz), s = Math.min(d, (r.ph ? 2.6 : 5.2) * dt); if (d > 0.06) { t.x += dx / d * s; t.z += dz / d * s; r.a = Math.atan2(dx, dz); } else { r.k = 0; if (r.ph === 0) { r.ph = 1; r.a = Math.atan2(r.b.x - t.x, r.b.z - t.z); if (r.first) { showTip(PET_KINDS[t.kind][0] + ' ' + PET_KINDS[t.kind][1] + ': ' + (JI_YUM[t.kind] || 'Yum yum YUM! Thank you!'), 4); hrPetVoice(t.kind, 1); } } else { t.wander = r.w; t.wa = undefined; t.jiRun = 0; JI.runs.splice(i, 1); } }
+      t.mesh.position.set(t.x, t.y + Math.abs(Math.sin(r.k * 13)) * 0.22, t.z); }
+    else { const n = Math.floor(r.k / 0.3); if (n > r.n) { r.n = n; if (r.first || n % 2) { noise(0, 0.05, 0.05, 1800, 'bandpass'); note(240, 0, 0.05, 'square', 0.03, 180); } puff(PW, { x: r.b.x + rnd(0.2), y: 0.35, z: r.b.z + rnd(0.2), vx: rnd(1), vy: 1.6, vz: rnd(1), grav: 9, floor: 0.05, bounce: 0.3, life: 0.6, s0: 0.1, s1: 0.09, c0: [0.7, 0.42, 0.18], a0: 1 }); } t.mesh.position.set(t.x, t.y, t.z); t.model.rotation.x = Math.abs(Math.sin(r.k * 10)) * 0.28; if (r.k > 2.8) { r.ph = 2; r.k = 0; t.model.rotation.x = 0; if (!r.first) hrPetVoice(t.kind); for (let q = 0; q < 4; q++) jiSpk(t.x, 1.3, t.z, 2, [1, 0.5, 0.7]); } }
+    t.model.rotation.y = r.a; }
+}
+function jiCome(b) {   // the two nearest come running
+  const L = W.petsT.filter(t => !t.jiRun).sort((q, r) => Math.hypot(q.x - b.x, q.z - b.z) - Math.hypot(r.x - b.x, r.z - b.z)).slice(0, 2); L.forEach((t, i) => { const sd = b.sd || 1; t.jiRun = 1; JI.runs.push({ t, b, ph: 0, k: 0, n: 0, first: i === 0, w: t.wander, hx: t.home[0], hz: t.home[1], a: 0, tx: Math.abs(b.x) > 6 ? b.x : b.x - (i ? 0.1 : 1.1) * sd, tz: b.z + (i ? -1.05 : Math.abs(b.x) > 6 ? 1.05 : 0.15) }); t.wander = 0; });
+}
+// ======================= every frame =======================
+function jiStep(dt) {   // from p15, every frame of play
+  if (!PL || !W || fading || !(dt > 0)) return; if (JI.W !== W || JI.job !== S.job) jiSetup(); for (let i = JI.q.length - 1; i >= 0; i--) { const q = JI.q[i]; if ((q.t -= dt) <= 0) { JI.q.splice(i, 1); q.fn(); } }
+  if (JI.side) { const q = JI.side, k = Math.min(1, dt * 9); if ((q.t -= dt) <= 0 || keys.size || !PL.ground) JI.side = null; else { PL.x += (q.x - PL.x) * k; PL.z += (q.z - PL.z) * k; PL.face += aWrap(Math.atan2(q.fx - PL.x, q.fz - PL.z) - PL.face) * k; } }
+  JI.act = Math.max(0, JI.act - dt); JI.sc = Math.max(0, JI.sc - dt);
+  if (W.id === 'icecream') { jiEat(dt); if (JI.tubs) for (const t of JI.tubs) t.talk = PL.z < -1.0; /* a step back from the counter, TALK is the customer's */ } else if (W.id === 'fire') jiFireStep(dt); else if (W.id === 'pets') jiPetsStep(dt);
+  for (const t of W.id === 'icecream' && W.custT || []) if (t.bub) { const c = t.bub[1], hid = PL.z < t.z + 0.3 && PL.z > t.z - 2.1 && Math.abs(PL.x - t.x) < 1.1; if (!t.gone) t.bub.forEach(o => { o.visible = !hid; }); /* Robo is right behind it: the prompt says it in words */ c.quaternion.copy(camera.quaternion); c.position.set(0.02, -0.46, 0.3).applyQuaternion(camera.quaternion); c.position.y += 2.3; c.rotateZ(Math.sin(W.t * 2 + t.slot) * 0.12); c.rotateY(W.t * 1.2); }
+  const g = JI.m; if (JI.kind === 'cone' && g) {   // the tower leans against every change of speed
+    const p = PL, s = Math.sin(p.face), c = Math.cos(p.face), ax = p.vx - JI.vx, az = p.vz - JI.vz; JI.vx = p.vx; JI.vz = p.vz; JI.sw.v -= (ax * c - az * s) * 0.55; JI.sx.v -= (ax * s + az * c) * 0.55; const sp = Math.hypot(p.vx, p.vz), n = g.userData.sc.length; if (sp > 1) JI.sw.v += Math.sin(W.t * 9) * dt * sp * 1.6;
+    const d = Math.min(dt, 0.03); aSpring(JI.sw, 0, 90, 3.2, d); aSpring(JI.sx, 0, 90, 3.2, d); const a = aClamp(JI.sw.x, -0.5, 0.5), b = aClamp(JI.sx.x, -0.5, 0.5), at = (o, i, y) => { const f = Math.pow(i + 1, 1.5) * 0.12; o.position.set(a * f, y - Math.abs(a) * f * 0.2, b * f); o.rotation.z = -a * 0.5 * i / 2; }; g.userData.sc.forEach((o, i) => at(o, i, 0.85 + i * 0.36)); if (g.userData.top) at(g.userData.top, n - 1, n * 0.36 - 0.44);
+    JI.whoa = Math.max(0, JI.whoa - dt); if (n >= 4 && sp > 3 && !(JI.whoa > 0)) { JI.whoa = 5; showMsg('Whoa-oa-oa! Wobble wobble! 🍨', 1.4); note(420, 0, 0.5, 'sine', 0.07, 300); }
+  }
+}
+function jiPose() {   // from syncChars (p15): both hands on what he holds
+  if (!JI.m || !PL || JI.W !== W) return; const M = roboMesh.userData.arms, E = roboMesh.userData.elb, k = JI.kind; let x = -1.15, z = 0.12, e = -0.45; const t = performance.now() * 0.001;
+  if (k === 'sponge') { const s = JI.sc > 0 ? 1 : 0.1; JI.m.position.set(Math.sin(t * 15) * 0.26 * s, 1.1 + Math.cos(t * 15) * 0.2 * s, 0.78); x = -1.25 + Math.cos(t * 15) * 0.18 * s; z = 0.12 + Math.sin(t * 15) * 0.12 * s; } else if (k === 'hose') { JI.m.rotation.x = JI.act > 0 ? -0.12 + Math.sin(t * 40) * 0.03 : 0.1; JI.m.position.z = 0.72 - (JI.act > 0 ? Math.abs(Math.sin(t * 30)) * 0.04 : 0); }
+  else if (k === 'bag') { const s = JI.act > 0 ? 1 : 0; JI.m.rotation.x = s ? 1.9 + Math.sin(t * 26) * 0.16 : 0; JI.m.position.y = (s ? 1.35 : 0.85) + s * Math.sin(t * 26) * 0.07; x = s ? -1.6 : -1.1; } else if (k === 'crate') { JI.m.rotation.z = Math.sin(t * 7) * 0.02 * Math.min(3, Math.hypot(PL.vx, PL.vz)); }
+  M[0].rotation.set(x, 0, z); M[1].rotation.set(x, 0, k === 'sponge' ? z - 0.24 : -z); if (E && E[0]) { E[0].rotation.x = e; E[1].rotation.x = e; }
+}
+function jiAct() {   // from action(): with a cone and nobody near, he licks the top scoop off
+  if (JI.kind !== 'cone' || !JI.cone || JI.W !== W || nearestTalk()) return false; const B = JI.cone; if (!B.scoops.length) { showMsg('Get a scoop! 🍨', 1); return true; } B.scoops.pop(); if (!B.scoops.length) B.tops = []; jiConeUp(); sfx.yum(); roboAnim().sq.v += 2; showMsg('SLURP! Robo ate the top one! 😋', 1.5); return true;
+}
+function jiPrompt(A, T, t) {   // p14's prompt line
+  if (JI.W !== W || dlg || PAN || cine) return ''; const k = JI.kind; if (t && W.washT && W.washT.includes(t)) return t.dirt.visible ? '🧽 Hold ' + A + ': scrub, scrub, scrub!' : '';
+  if (t && t === W.sprayT && k === 'hose') return '🧯 Hold ' + A + ': SPRAY!'; if (t && W.bowlT && W.bowlT.includes(t) && k === 'bag') return jobHas('bowl:' + t.slot) ? '🥣 Hold ' + A + ': shake the bag!' : ''; if (k === 'cone' && !t) return '🍦 ' + A + ': lick!'; return '';
+}
+function jiLoc() {   // the compass: the next thing to walk to, inside the room (null = as before)
+  if (JI.W !== W || !S.job) return null; const o = (t, label) => t ? { ix: t.x, iz: t.z, label } : null;
+  if (W.id === 'icecream' && JI.tubs && W.custT[0]) { const w = W.custT[0].want, B = JI.cone; return !B || !B.scoops.includes(w[0]) ? o(JI.tubs[w[0]], FLAVORS[w[0]][0] + ' Scoop this one') : !B.tops.includes(w[1]) ? o(JI.tops[w[1]], TOPS[w[1]][0] + ' Shake this on') : o(W.custT[0], '🧒 Give the cone'); }
+  if (W.id === 'grocery' && JI.stack && !JI.crate) return o(JI.stack, '📦 Pick up a crate'); return null;
+}
 // ======================= 🍭 CANDY VALLEY: the land south of the country, with the Candy Volcano (cycle 19) =======================
 // Canon (LORE.md): Candy Valley (Robo Runner), the Candy Volcano (Robo Jump 19), the Candy Museum ("Ben's idea! Giant candy statues wake up and say hi, Robo takes
 // you on a boat ride down a chocolate river") and the Candy Factory (the crazy candy machine: pickle and rocket fuel flavour).
@@ -17598,7 +17945,7 @@ function syncChars(dt) {
   const d = dusty, D = dustyMesh;
   D.visible = !d.hide && !cine; D.position.set(d.x, d.y, d.z); D.rotation.y = d.face;
   if (d.hop > 0) { d.hop--; D.position.y += Math.abs(Math.sin(d.hop * 0.3)) * 0.4; }
-  animDusty(dt); animNPCs(dt); apPose(); gpPose(); cdPose(); avPose(); gmPose(); kyPose(dt);
+  animDusty(dt); animNPCs(dt); apPose(); gpPose(); cdPose(); avPose(); gmPose(); kyPose(dt); jtPose(dt); jiPose();
   if (petO) { petO.m.visible = !cine; if (!cine) { hrPetRide(); hrPetPose(dt); } } usPose(dt);   /* (r43) */
 }
 // ======================= MAIN LOOP (fixed 60 steps a second; drawing as fast as the screen) =======================
@@ -17620,7 +17967,7 @@ function frame(dt) {
   updatePool(PA, dt); updatePool(PN, dt); updatePool(PW, dt);
   skyBall.position.copy(camera.position); starPts.position.copy(camera.position);
   if (cine && cine.space !== undefined) { const k = cine.space; skyMat.uniforms.top.value.lerp(new THREE.Color(STATION.sky[1]), k * 0.1); skyMat.uniforms.bot.value.lerp(new THREE.Color(STATION.sky[0]), k * 0.1); starPts.visible = starPts.visible || k > 0.4; }
-  if (mode === 'play') { stepTop(dt); stepFirst(dt); wpStep(dt); stepHarborLife(dt); htStep(dt); gcStep(dt); cfStep(dt); avStep(dt); gmRoom(dt); wxStep(dt); bbStep(dt); psStep(dt); ksStep(dt); hlStep(dt); cdStep(dt); kyStep(dt); stepFarCity(); }
+  if (mode === 'play') { stepTop(dt); stepFirst(dt); wpStep(dt); stepHarborLife(dt); htStep(dt); gcStep(dt); cfStep(dt); avStep(dt); gmRoom(dt); wxStep(dt); bbStep(dt); psStep(dt); ksStep(dt); hlStep(dt); cdStep(dt); kyStep(dt); jtStep(dt); jiStep(dt); stepFarCity(); }
   if (mode === 'play' && ++hudN % 4 === 0) hud();
   if (mode === 'play' && frameN % 600 === 0 && !cine) saveGame();
   sndStep(dt); musicTick();
